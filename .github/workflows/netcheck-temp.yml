@@ -4,12 +4,28 @@ jobs:
   net:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: probe
         run: |
-          set +e
-          echo "--- curl verbose ---"
-          curl -sS -v --max-time 25 -o /dev/null https://hris.vdcd.vn/api/v1/authentication/jwt/login 2>&1 | tail -20
-          echo "--- dns ---"
-          getent hosts hris.vdcd.vn
-          echo "--- ping-ish tcp ---"
-          timeout 10 bash -c 'exec 3<>/dev/tcp/hris.vdcd.vn/443 && echo TCP_OK' || echo TCP_FAIL
+          python3 - <<'PY'
+          import ssl, urllib.request, time, sys
+          URL = "https://hris.vdcd.vn/api/v1/authentication/jwt/login"
+          def t(label, ctx):
+              t0 = time.time()
+              try:
+                  req = urllib.request.Request(URL, data=b"{}", method="POST",
+                      headers={"Content-Type": "application/json"})
+                  r = urllib.request.urlopen(req, timeout=20, context=ctx)
+                  print(label, "OK", r.status, round(time.time()-t0,1))
+              except Exception as e:
+                  print(label, "ERR", type(e).__name__, str(e)[:120], round(time.time()-t0,1))
+          t("default", None)
+          c1 = ssl.create_default_context(); c1.maximum_version = ssl.TLSVersion.TLSv1_2
+          t("tls12", c1)
+          c2 = ssl.create_default_context(); c2.minimum_version = ssl.TLSVersion.TLSv1_3
+          t("tls13", c2)
+          print("python", sys.version)
+          print("openssl", ssl.OPENSSL_VERSION)
+          PY
