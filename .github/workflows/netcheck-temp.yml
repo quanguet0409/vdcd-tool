@@ -1,0 +1,15 @@
+name: netcheck-temp
+on: workflow_dispatch
+jobs:
+  net:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          set +e
+          echo "--- curl verbose ---"
+          curl -sS -v --max-time 25 -o /dev/null https://hris.vdcd.vn/api/v1/authentication/jwt/login 2>&1 | tail -20
+          echo "--- dns ---"
+          getent hosts hris.vdcd.vn
+          echo "--- ping-ish tcp ---"
+          timeout 10 bash -c 'exec 3<>/dev/tcp/hris.vdcd.vn/443 && echo TCP_OK' || echo TCP_FAIL
