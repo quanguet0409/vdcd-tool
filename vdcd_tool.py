@@ -275,163 +275,569 @@ def run_gui():
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
 
+    # ─────────────── DESIGN SYSTEM ───────────────
+    BG = "#0B1020"        # deep navy
+    SURF = "#151D30"      # surface
+    SURF2 = "#0F1626"     # input field
+    ACCENT = "#4F8CFF"    # electric blue
+    GREEN = "#10B981"
+    RED = "#EF4444"
+    AMBER = "#F59E0B"
+    FG = "#E6EAF2"
+    SUB = "#8A94A8"
+    BORDER = "#232C42"
+
+    F_TITLE = ("Segoe UI", 17, "bold")
+    F_H = ("Segoe UI", 9, "bold")
+    F_N = ("Segoe UI", 10)
+    F_S = ("Segoe UI", 8)
+    F_MONO = ("Consolas", 9)
+
     cfg = load_config()
 
     root = tk.Tk()
-    root.title("MyVDCD Auto Check-in/out")
-    root.geometry("520x660")
-    root.resizable(False, False)
-    root.configure(bg="#0f172a")
+    root.title("MyVDCD — Auto Attendance System")
+    root.geometry("780x900")
+    root.minsize(720, 780)
+    root.configure(bg=BG)
 
-    FG, SUB, CARD = "#e2e8f0", "#94a3b8", "#1e293b"
-    GREEN, RED, AMBER = "#10b981", "#ef4444", "#f59e0b"
+    # ─────────────── UI helpers ───────────────
+    def card(parent, **kw):
+        return tk.Frame(parent, bg=SURF, padx=14, pady=10,
+                        highlightbackground=BORDER, highlightthickness=1, **kw)
 
-    def card(parent):
-        f = tk.Frame(parent, bg=CARD, padx=14, pady=10, highlightbackground="#334155", highlightthickness=1)
-        return f
+    def section(parent, title, subtitle=""):
+        c = card(parent)
+        c.pack(fill="x", pady=(8, 0))
+        top = tk.Frame(c, bg=SURF)
+        top.pack(fill="x")
+        tk.Label(top, text=title, font=F_H, bg=SURF, fg=ACCENT).pack(side="left")
+        if subtitle:
+            tk.Label(top, text="  " + subtitle, font=F_S, bg=SURF, fg=SUB).pack(side="left")
+        return c
 
-    head = tk.Frame(root, bg="#0f172a")
-    head.pack(fill="x", padx=16, pady=(14, 4))
-    tk.Label(head, text="🐴 MyVDCD", font=("Segoe UI", 17, "bold"), bg="#0f172a", fg=FG).pack(side="left")
-    tk.Label(head, text="chấm công tự động", font=("Segoe UI", 10), bg="#0f172a", fg=SUB).pack(side="left", padx=8, pady=(6, 0))
+    def entry(parent, show="", width=24):
+        e = tk.Entry(parent, show=show, width=width, bg=SURF2, fg=FG,
+                     insertbackground=ACCENT, relief="flat",
+                     highlightthickness=1, highlightbackground=BORDER,
+                     highlightcolor=ACCENT, font=F_N, disabledforeground=SUB)
+        e.bind("<FocusIn>", lambda ev: ev.widget.configure(highlightcolor=ACCENT))
+        e.bind("<FocusOut>", lambda ev: ev.widget.configure(highlightcolor=BORDER))
+        return e
 
-    body = tk.Frame(root, bg="#0f172a")
-    body.pack(fill="both", expand=True, padx=16, pady=6)
+    def button(parent, text, bg, cmd, fg="white", font=F_N, padx=14, pady=6):
+        b = tk.Label(parent, text=text, bg=bg, fg=fg, font=font,
+                     padx=padx, pady=pady, cursor="hand2")
+        b.bind("<Enter>", lambda ev: b.configure(
+            bg=_lighten(bg)))
+        b.bind("<Leave>", lambda ev: b.configure(bg=bg))
+        b.bind("<Button-1>", lambda ev: cmd())
+        return b
 
-    # ---- Tài khoản ----
-    c1 = card(body); c1.pack(fill="x", pady=4)
-    tk.Label(c1, text="TÀI KHOẢN", font=("Segoe UI", 8, "bold"), bg=CARD, fg=SUB).grid(row=0, column=0, columnspan=3, sticky="w")
-    tk.Label(c1, text="Email", bg=CARD, fg=FG).grid(row=1, column=0, sticky="w", pady=2)
-    e_email = tk.Entry(c1, width=28, bg="#0f172a", fg=FG, insertbackground=FG, relief="flat")
-    e_email.insert(0, cfg["email"]); e_email.grid(row=1, column=1, columnspan=2, sticky="we", pady=2, padx=8)
-    tk.Label(c1, text="Mật khẩu", bg=CARD, fg=FG).grid(row=2, column=0, sticky="w", pady=2)
-    e_pass = tk.Entry(c1, width=28, show="•", bg="#0f172a", fg=FG, insertbackground=FG, relief="flat")
-    e_pass.insert(0, cfg["password"]); e_pass.grid(row=2, column=1, columnspan=2, sticky="we", pady=2, padx=8)
-    c1.columnconfigure(1, weight=1)
+    def _lighten(hex_color):
+        r, g, b = int(hex_color[1:3], 16), int(hex_color[3:5], 16), int(hex_color[5:7], 16)
+        f = lambda v: min(255, int(v + (255 - v) * 0.22))
+        return f"#{f(r):02x}{f(g):02x}{f(b):02x}"
 
-    # ---- Cơ sở ----
-    c2 = card(body); c2.pack(fill="x", pady=4)
-    tk.Label(c2, text="ĐỊA CHỈ GPS", font=("Segoe UI", 8, "bold"), bg=CARD, fg=SUB).pack(anchor="w")
-    office_var = tk.StringVar(value=OFFICES[cfg.get("office", 0)][0])
-    ttk.Combobox(c2, textvariable=office_var, values=[o[0] for o in OFFICES],
-                 state="readonly", width=40).pack(anchor="w", pady=3)
+    # ─────────────── thread-safe UI queue ───────────────
+    import queue as _q
+    uiq = _q.Queue()
 
-    # ---- Ảnh ----
-    c3 = card(body); c3.pack(fill="x", pady=4)
-    tk.Label(c3, text="ẢNH XÁC THỰC (ảnh thẻ)", font=("Segoe UI", 8, "bold"), bg=CARD, fg=SUB).pack(anchor="w")
-    photo_row = tk.Frame(c3, bg=CARD); photo_row.pack(fill="x", pady=3)
-    e_photo = tk.Entry(photo_row, bg="#0f172a", fg=FG, insertbackground=FG, relief="flat")
-    e_photo.insert(0, cfg["photo"]); e_photo.pack(side="left", fill="x", expand=True)
+    def ui(fn):
+        uiq.put(fn)
 
-    def pick():
-        p = filedialog.askopenfilename(filetypes=[("Ảnh", "*.jpg *.jpeg *.png")])
-        if p:
-            e_photo.delete(0, "end"); e_photo.insert(0, p)
+    def pump():
+        try:
+            alive = root.winfo_exists()
+        except Exception:
+            return
+        if not alive:
+            return
+        try:
+            while True:
+                uiq.get_nowait()()
+        except _q.Empty:
+            pass
+        root.after(80, pump)
 
-    tk.Button(photo_row, text="Chọn ảnh…", command=pick, bg="#334155", fg=FG,
-              relief="flat", padx=10).pack(side="left", padx=6)
+    # ─────────────── HEADER ───────────────
+    head = card(root)
+    head.pack(fill="x", padx=16, pady=(14, 6))
+    logo = tk.Canvas(head, width=44, height=44, bg=SURF, highlightthickness=0)
+    logo.pack(side="left")
+    logo.create_oval(4, 4, 40, 40, fill=ACCENT, outline="")
+    logo.create_text(22, 21, text="M", fill="white", font=("Segoe UI", 17, "bold"))
+    ttl = tk.Frame(head, bg=SURF)
+    ttl.pack(side="left", padx=12)
+    tk.Label(ttl, text="MyVDCD", font=F_TITLE, bg=SURF, fg=FG).pack(anchor="w")
+    tk.Label(ttl, text="AUTO ATTENDANCE SYSTEM", font=("Segoe UI", 7, "bold"),
+             bg=SURF, fg=SUB).pack(anchor="w")
+    right = tk.Frame(head, bg=SURF)
+    right.pack(side="right")
 
-    # ---- Nút thao tác ----
-    c4 = card(body); c4.pack(fill="x", pady=4)
-    btn_row = tk.Frame(c4, bg=CARD); btn_row.pack(fill="x")
-    log = tk.Text(body, height=9, bg="#0b1120", fg=SUB, relief="flat",
-                  font=("Consolas", 9), state="disabled")
-    log.pack(fill="both", expand=True, pady=6)
+    sys_dot = tk.Canvas(right, width=10, height=10, bg=SURF, highlightthickness=0)
+    sys_dot.pack(side="left", padx=(0, 5), pady=(4, 0))
+    dot = sys_dot.create_oval(1, 1, 9, 9, fill=AMBER, outline="")
+    sys_lbl = tk.Label(right, text="Đang kiểm tra…", font=F_S, bg=SURF, fg=SUB)
+    sys_lbl.pack(side="left")
+    clock = tk.Label(right, text="", font=("Consolas", 10), bg=SURF, fg=FG)
+    clock.pack(side="left", padx=14)
 
-    def say(msg, color=SUB):
-        log.configure(state="normal")
-        log.insert("end", f"[{datetime.now().strftime('%H:%M:%S')}] {msg}\n")
-        log.see("end"); log.configure(state="disabled")
+    def tick():
+        try:
+            alive = root.winfo_exists()
+        except Exception:
+            return
+        if not alive:
+            return
+        clock.configure(text=datetime.now().strftime("%H:%M:%S  ·  %d/%m/%Y"))
+        root.after(1000, tick)
+    tick()
+
+    def check_online():
+        try:
+            urllib.request.urlopen(urllib.request.Request(BASE + "/authentication/jwt/info",
+                                   method="POST", data=b"{}",
+                                   headers={"Content-Type": "application/json"}), timeout=6)
+            ok = True  # 2xx
+        except urllib.error.HTTPError:
+            ok = True   # 401/403 = server reachable, chua auth thoi
+        except Exception:
+            ok = False
+        def apply():
+            sys_dot.itemconfigure(dot, fill=GREEN if ok else RED)
+            sys_lbl.configure(text="Online" if ok else "Offline",
+                              fg=GREEN if ok else RED)
+        ui(apply)
+    threading.Thread(target=check_online, daemon=True).start()
+
+    body = tk.Frame(root, bg=BG)
+    body.pack(fill="both", expand=True, padx=16)
+    footer = tk.Frame(root, bg=BG)
+    footer.pack(fill="x", padx=16, pady=(4, 8))
+    tk.Label(footer, text="MyVDCD Auto Attendance · hẹn giờ tự động bằng Windows Task Scheduler (xem README)",
+             bg=BG, fg=SUB, font=F_S).pack(side="left")
+
+    # ─────────────── STATUS DASHBOARD ───────────────
+    stats_row = tk.Frame(body, bg=BG)
+    stats_row.pack(fill="x", pady=(2, 0))
+    stats = {}
+    def stat_card(key, label, color, icon):
+        c = card(stats_row)
+        c.pack(side="left", expand=True, fill="x", padx=3)
+        row = tk.Frame(c, bg=SURF); row.pack(fill="x")
+        tk.Label(row, text=icon, font=("Segoe UI", 13), bg=SURF, fg=color).pack(side="left")
+        val = tk.Label(row, text="—", font=("Segoe UI", 15, "bold"), bg=SURF, fg=FG)
+        val.pack(side="left", padx=8)
+        tk.Label(c, text=label, font=F_S, bg=SURF, fg=SUB).pack(anchor="w")
+        stats[key] = val
+        return val
+    stat_card("total", "Total Accounts", ACCENT, "👥")
+    stat_card("in", "Checked In", GREEN, "✔")
+    stat_card("out", "Checked Out", ACCENT, "⏻")
+    stat_card("fail", "Failed Tasks", RED, "⚠")
+
+    def bump_stat(key, delta=1):
+        cur = stats[key].cget("text")
+        n = int(cur) if str(cur).isdigit() else 0
+        stats[key].configure(text=str(n + delta))
+
+    # ─────────────── ACTIVITY CONSOLE (declared early: log()) ───────────────
+    log_card = section(body, "ACTIVITY CONSOLE", "terminal")
+    log = tk.Text(log_card, height=8, bg="#080D1A", fg=SUB, relief="flat",
+                  font=F_MONO, state="disabled", wrap="none", padx=8, pady=6,
+                  highlightthickness=0)
+    log.pack(fill="both", expand=True, pady=(6, 4))
+    for tag, col in [("INFO", SUB), ("SUCCESS", GREEN), ("WARN", AMBER), ("ERROR", RED)]:
+        log.tag_configure(tag, foreground=col)
+        log.tag_configure("stamp_" + tag, foreground="#3A4459")
+
+    def say(msg, level="INFO"):
+        lv = {"INFO": "INFO", "SUCCESS": "SUCCESS", "WARN": "WARN",
+              "ERROR": "ERROR"}.get(level, "INFO")
+        stamp = datetime.now().strftime("%H:%M:%S")
+
+        def apply():
+            log.configure(state="normal")
+            log.insert("end", f"[{stamp}] ", ("stamp_" + lv,))
+            log.insert("end", f"{lv:<7} ", (lv,))
+            log.insert("end", f"{msg}\n")
+            log.see("end")
+            log.configure(state="disabled")
+        ui(apply)
+
+    log_btns = tk.Frame(log_card, bg=SURF)
+    log_btns.pack(fill="x")
+    def clear_logs():
+        log.configure(state="normal"); log.delete("1.0", "end"); log.configure(state="disabled")
+    def copy_logs():
+        root.clipboard_clear(); root.clipboard_append(log.get("1.0", "end"))
+        toast("Đã copy log vào clipboard")
+    button(log_btns, "🗑 Clear", "#253048", clear_logs, fg=SUB, font=F_S, padx=10, pady=3).pack(side="right")
+    button(log_btns, "⧉ Copy", "#253048", copy_logs, fg=SUB, font=F_S, padx=10, pady=3).pack(side="right", padx=6)
+
+    # ─────────────── TOAST ───────────────
+    toast_lbl = None
+    def toast(msg, color=GREEN):
+        nonlocal_toast = tk.Label(root, text="  " + msg + "  ", bg=color, fg="white",
+                                  font=("Segoe UI", 9, "bold"), padx=14, pady=8)
+        nonlocal_toast.place(relx=1.0, x=-20, y=20, anchor="ne")
+        def hide():
+            nonlocal_toast.destroy()
+        root.after(2600, hide)
 
     busy = {"on": False}
+    prog = {"value": 0, "total": 0, "ok": 0, "fail": 0}
 
-    def worker(fn, ok_prefix=""):
+    def set_busy(b, note=""):
+        busy["on"] = b
+        action_row.set_state(not b)
+
+    # ─────────────── ACCOUNTS (multi-row editor) ───────────────
+    acc_card = section(body, "ACCOUNTS", "nhập nhiều tài khoản — dấu + để thêm")
+    rows_wrap = tk.Frame(acc_card, bg=SURF)
+    rows_wrap.pack(fill="x", pady=(6, 4))
+
+    canvas_holder = tk.Frame(rows_wrap, bg=SURF, height=132)
+    canvas_holder.pack(fill="x")
+    canvas_holder.pack_propagate(False)
+    acanvas = tk.Canvas(canvas_holder, bg=SURF, highlightthickness=0)
+    acanvas.pack(side="left", fill="both", expand=True)
+    ascroll = tk.Scrollbar(canvas_holder, command=acanvas.yview, width=10)
+    ascroll.pack(side="right", fill="y")
+    ainner = tk.Frame(acanvas, bg=SURF)
+    awin = acanvas.create_window((0, 0), window=ainner, anchor="nw")
+    ainner.bind("<Configure>", lambda ev: acanvas.configure(
+        scrollregion=acanvas.bbox("all")))
+    acanvas.bind("<Configure>", lambda ev: acanvas.itemconfigure(awin, width=ev.width))
+    acanvas.bind_all("<MouseWheel>", lambda ev: acanvas.yview_scroll(-1 * (ev.delta // 120), "units"))
+
+    acc_rows = []          # list of dicts per row
+    eye = {"on": False}
+
+    def add_row(email="", password="", office=0, photo_dir=""):
+        r = tk.Frame(ainner, bg=SURF2, padx=8, pady=6,
+                     highlightbackground=BORDER, highlightthickness=1)
+        r.pack(fill="x", pady=3, padx=2)
+        e = entry(r, width=20); e.insert(0, email)
+        e.configure({"disabledforeground": SUB})
+        p = entry(r, show="•", width=16); p.insert(0, password)
+        ov = tk.StringVar(value=OFFICES[office][0])
+        ocb = ttk.Combobox(r, textvariable=ov, values=[o[0] for o in OFFICES],
+                           state="readonly", width=15, font=F_S)
+        ocb.configure(cursor="hand2")
+        ph = entry(r, width=16)
+        if photo_dir:
+            ph.insert(0, photo_dir)
+        dot_cv = tk.Canvas(r, width=9, height=9, bg=SURF2, highlightthickness=0)
+        vdot = dot_cv.create_oval(1, 1, 8, 8, fill="#3A4459", outline="")
+        state = {"email": e, "pass": p, "office": ov, "photo": ph,
+                 "dot": dot_cv, "vid": vdot, "verified": False}
+
+        def eye_toggle():
+            eye["on"] = not eye["on"]
+            for row in acc_rows:
+                row["pass"].configure(show="" if eye["on"] else "•")
+        eye_b = tk.Label(r, text="👁", font=("Segoe UI", 9), bg=SURF2, fg=SUB, cursor="hand2")
+        eye_b.bind("<Button-1>", lambda ev: eye_toggle())
+
+        def pick_dir():
+            d = filedialog.askdirectory(title="Chọn thư mục ảnh (hoặc 1 file ảnh)")
+            if not d:
+                pth = filedialog.askopenfilename(filetypes=[("Ảnh", "*.jpg *.jpeg *.png *.webp")])
+                d = pth
+            if d:
+                ph.delete(0, "end"); ph.insert(0, d)
+
+        ph_b = tk.Label(r, text="🖼", font=("Segoe UI", 10), bg=SURF2, fg=ACCENT, cursor="hand2")
+        ph_b.bind("<Button-1>", lambda ev: pick_dir())
+        del_b = tk.Label(r, text="✕", font=("Segoe UI", 10), bg=SURF2, fg=RED, cursor="hand2")
+        del_b.bind("<Button-1>", lambda ev: remove_row(state))
+
+        e.grid(row=0, column=0, padx=2, sticky="we")
+        p.grid(row=0, column=1, padx=2)
+        eye_b.grid(row=0, column=2, padx=(0, 2))
+        ocb.grid(row=0, column=3, padx=2)
+        ph.grid(row=0, column=4, padx=2)
+        ph_b.grid(row=0, column=5, padx=(0, 2))
+        dot_cv.grid(row=0, column=6, padx=(0, 2))
+        del_b.grid(row=0, column=7)
+        r.columnconfigure(0, weight=1)
+        acc_rows.append(state)
+        update_total_stat()
+        return state
+
+    def remove_row(state):
+        if len(acc_rows) <= 1:
+            toast("Cần tối thiểu 1 tài khoản", RED)
+            return
+        state["email"].master.destroy()
+        acc_rows.remove(state)
+        update_total_stat()
+
+    def update_total_stat():
+        stats["total"].configure(text=str(len(acc_rows)))
+
+    add_row(cfg.get("email", ""), cfg.get("password", ""), cfg.get("office", 0), cfg.get("photo", ""))
+
+    acc_btns = tk.Frame(acc_card, bg=SURF)
+    acc_btns.pack(fill="x", pady=(2, 0))
+    button(acc_btns, "＋ Thêm tài khoản", "#253048", lambda: add_row(),
+           fg=ACCENT, font=F_N, padx=12, pady=5).pack(side="left")
+
+    def collect_accounts(strict=True):
+        accounts, bad = [], []
+        for i, row in enumerate(acc_rows, 1):
+            email = row["email"].get().strip()
+            pwd = row["pass"].get()
+            if not email or (strict and not pwd):
+                bad.append(i)
+                continue
+            accounts.append({
+                "email": email, "password": pwd,
+                "office": [o[0] for o in OFFICES].index(row["office"].get()),
+                "photoDir": row["photo"].get().strip(),
+            })
+        if bad:
+            toast(f"Dòng thiếu email/mật khẩu: {', '.join(map(str, bad))}", RED)
+            say(f"Bỏ qua dòng thiếu thông tin: {bad}", "WARN")
+        return accounts
+
+    def save_accounts_to_file(accounts):
+        with open(ACCOUNTS_FILE, "w", encoding="utf-8") as f:
+            json.dump(accounts, f, ensure_ascii=False, indent=1)
+
+    def set_row_dot(row, color):
+        def apply():
+            row["dot"].itemconfigure(row["vid"], fill=color)
+        ui(apply)
+
+    def verify_accounts():
+        """Nút 'Kiểm tra': login + đọc trạng thái từng tài khoản trong bảng."""
+        if busy["on"]:
+            return
+        accounts = collect_accounts(strict=False)
+        if not accounts:
+            return
+        save_accounts_to_file(accounts)
+        save_config({**cfg, "email": accounts[0]["email"], "password": accounts[0]["password"],
+                     "office": accounts[0]["office"], "photo": accounts[0]["photoDir"]})
+        set_busy(True)
+        say(f"Kiểm tra {len(accounts)} tài khoản…", "INFO")
+        stats["fail"].configure(text="0")
+
         def run():
-            try:
-                msg = fn()
-                say(ok_prefix + msg, GREEN)
-            except Exception as e:
-                say("LỖI: " + str(e), RED)
-            finally:
-                busy["on"] = False
+            from concurrent.futures import ThreadPoolExecutor
+            fail_count = {"n": 0}
+
+            def one(item):
+                idx, acc = item
+                row = acc_rows[idx] if idx < len(acc_rows) else None
+                try:
+                    cache = get_token(acc["email"], acc["password"])
+                    uid = cache["userId"]
+                    res = http(f"/attendances/{uid}/attendance-today", token=cache["token"])
+                    rows = res.get("data") or []
+                    cin = cout = False
+                    for r0 in (rows if isinstance(rows, list) else [rows]):
+                        if r0.get("checkinAt"):
+                            cin = True
+                        if r0.get("checkoutAt"):
+                            cout = True
+                    txt = ("Đã check-in & check-out" if cin and cout
+                           else "Đã check-in" if cin
+                           else "Đã check-out" if cout
+                           else "Chưa có dữ liệu chấm công")
+                    if row:
+                        set_row_dot(row, GREEN)
+                    ui(lambda e=acc["email"], t=txt: say(f"[{e}] OK — {t}", "SUCCESS"))
+                    return acc["email"], True, row
+                except Exception as ex:
+                    if row:
+                        set_row_dot(row, RED)
+                    ui(lambda e=acc["email"], m=str(ex): say(f"[{e}] LỖI: {m}", "ERROR"))
+                    return acc["email"], False, row
+
+            with ThreadPoolExecutor(max_workers=min(8, len(accounts))) as ex:
+                for email, ok, row in ex.map(one, enumerate(accounts)):
+                    if not ok:
+                        fail_count["n"] += 1
+                    stats["fail"].configure(text=str(fail_count["n"]))
+            ui(lambda: (set_busy(False),
+                        toast("Kiểm tra hoàn tất — "
+                              f"{len(accounts) - fail_count['n']}/{len(accounts)} OK",
+                              GREEN if not fail_count["n"] else AMBER)))
         threading.Thread(target=run, daemon=True).start()
 
-    def grab():
-        email, pwd = e_email.get().strip(), e_pass.get()
-        lat, lon = next(o for o in OFFICES if o[0] == office_var.get())[1:]
-        photo = e_photo.get().strip()
-        if not email or not pwd:
-            messagebox.showwarning("Thiếu thông tin", "Nhập email và mật khẩu đã.")
-            return None
-        cfg.update({"email": email, "password": pwd, "office": [o[0] for o in OFFICES].index(office_var.get()), "photo": photo})
-        save_config(cfg)
-        return email, pwd, lat, lon, photo
+    button(acc_btns, "🔍  KIỂM TRA", ACCENT, verify_accounts,
+           font=("Segoe UI", 10, "bold"), padx=18, pady=5).pack(side="right")
 
-    def mk(fn, prefix):
+    # ─────────────── GPS LOCATION ───────────────
+    gps_card = section(body, "GPS LOCATION", "áp dụng cho toàn bộ tài khoản")
+    gps_row = tk.Frame(gps_card, bg=SURF)
+    gps_row.pack(fill="x", pady=4)
+    tk.Label(gps_row, text="📍", font=("Segoe UI", 11), bg=SURF, fg=ACCENT).pack(side="left", padx=(0, 6))
+    gps_var = tk.StringVar(value=OFFICES[0][0])
+    gps_cb = ttk.Combobox(gps_row, textvariable=gps_var, values=[o[0] for o in OFFICES],
+                          state="readonly", font=F_N)
+    gps_cb.pack(side="left", fill="x", expand=True)
+    gps_status = tk.Label(gps_row, text="", font=F_S, bg=SURF, fg=SUB)
+    gps_status.pack(side="left", padx=8)
+
+    def on_gps_change():
+        name = gps_var.get()
+        idx = [o[0] for o in OFFICES].index(name)
+        for row in acc_rows:
+            row["office"].set(name)
+        lat, lon = OFFICES[idx][1:]
+        gps_status.configure(text=f"✓ {lat:.6f}, {lon:.6f}", fg=GREEN)
+        say(f"GPS áp dụng cho tất cả: {name} ({lat:.6f}, {lon:.6f})", "INFO")
+    gps_cb.bind("<<ComboboxSelected>>", lambda ev: on_gps_change())
+    gps_status.configure(text=f"✓ {OFFICES[0][1]:.6f}, {OFFICES[0][2]:.6f}", fg=GREEN)
+
+    # ─────────────── ACTIONS (CHECK-IN / CHECK-OUT) ───────────────
+    act_card = section(body, "ATTENDANCE", "check-in / check-out cho toàn bộ tài khoản")
+    action_row = tk.Frame(act_card, bg=SURF)
+    action_row.pack(fill="x", pady=6)
+
+    def run_batch_ui(mode):
+        """Chạy batch cho các account trong bảng; cập nhật progress + stats + log."""
+        if busy["on"]:
+            return
+        accounts = collect_accounts(strict=False)
+        if not accounts:
+            return
+        save_accounts_to_file(accounts)
+        set_busy(True)
+        prog.update({"value": 0, "total": len(accounts), "ok": 0, "fail": 0})
+        progress.configure(value=0, maximum=len(accounts))
+        stats["fail"].configure(text="0")
+        say(f"Batch {mode.upper()} — {len(accounts)} tài khoản…", "INFO")
+
+        def run():
+            from concurrent.futures import ThreadPoolExecutor
+            lat, lon = next(o for o in OFFICES if o[0] == gps_var.get())[1:]
+            results = {"ok": 0, "fail": 0}
+
+            def one(acc):
+                try:
+                    if mode == "checkin":
+                        photo = pick_photo(acc["email"], acc.get("photoDir") or "")
+                        msg = f"✔ Check-in OK (ảnh: {os.path.basename(photo)})"
+                        do_checkin(acc["email"], acc["password"], lat, lon, photo)
+                    else:
+                        msg = "✔ Check-out OK"
+                        do_checkout(acc["email"], acc["password"])
+                    return acc["email"], True, msg, mode
+                except Exception as ex:
+                    return acc["email"], False, "✘ " + str(ex), mode
+
+            with ThreadPoolExecutor(max_workers=min(8, len(accounts))) as ex:
+                for email, ok, msg, m in ex.map(one, accounts):
+                    results["ok" if ok else "fail"] += 1
+                    ui(lambda e=email, m2=msg, ok2=ok: say(f"[{e}] {m2}",
+                       "SUCCESS" if ok2 else "ERROR"))
+                    ui(lambda ok2=ok: (bump_stat("in" if mode == "checkin" else "out") if ok2 else bump_stat("fail"),
+                                       stats["fail"].configure(text=str(results["fail"])),
+                                       progress.configure(value=results["ok"] + results["fail"])))
+            ui(lambda: (set_busy(False),
+                        toast(f"Batch {mode}: {results['ok']} OK / {results['fail']} lỗi",
+                              GREEN if results["fail"] == 0 else RED),
+                        say(f"Hoàn tất batch {mode}: {results['ok']} thành công, {results['fail']} thất bại",
+                            "SUCCESS" if results["fail"] == 0 else "WARN")))
+        threading.Thread(target=run, daemon=True).start()
+
+    def set_action_state(enabled):
+        for b in (btn_in, btn_out, btn_st):
+            b.configure(fg="white" if enabled else "#6B7690")
+
+    def mk_action(mode):
         def go():
-            if busy["on"]:
-                return
-            g = grab()
-            if not g:
-                return
-            busy["on"] = True
-            say("Đang xử lý…", AMBER)
-            worker(lambda: fn(*g), prefix)
+            run_batch_ui(mode)
         return go
 
-    def mk_status():
-        def go():
-            if busy["on"]:
+    btn_in = button(action_row, "✔   CHECK-IN", GREEN, mk_action("checkin"),
+                    font=("Segoe UI", 12, "bold"), padx=20, pady=10)
+    btn_in.pack(side="left", expand=True, fill="x", padx=(0, 5))
+    btn_out = button(action_row, "⏻   CHECK-OUT", RED, mk_action("checkout"),
+                     font=("Segoe UI", 12, "bold"), padx=20, pady=10)
+    btn_out.pack(side="left", expand=True, fill="x", padx=5)
+    btn_st = button(action_row, "⟳   TRẠNG THÁI", "#253048",
+                    lambda: (verify_accounts() if not busy["on"] else None), fg=FG,
+                    font=("Segoe UI", 12, "bold"), padx=20, pady=10)
+    btn_st.pack(side="left", expand=True, fill="x", padx=(5, 0))
+    action_row.set_state = set_action_state
+
+    # ─────────────── BATCH AUTOMATION ───────────────
+    bat_card = section(body, "BATCH AUTOMATION", "chạy accounts.json — mỗi account 1 thư mục ảnh, tự tráo ảnh")
+    progress = ttk.Progressbar(bat_card, mode="determinate", maximum=100, value=0)
+    progress.pack(fill="x", pady=(8, 4))
+    bat_info = tk.Frame(bat_card, bg=SURF)
+    bat_info.pack(fill="x")
+    bat_lbl = tk.Label(bat_info, text="Chưa chạy", font=F_S, bg=SURF, fg=SUB)
+    bat_lbl.pack(side="left")
+    counts = {"ok": 0, "fail": 0, "run": 0}
+
+    def run_batch_file(mode):
+        if busy["on"]:
+            return
+        set_busy(True)
+        say(f"Batch {mode} từ accounts.json…", "INFO")
+        counts.update({"ok": 0, "fail": 0, "run": 0})
+
+        def run():
+            try:
+                accs = load_accounts()
+            except Exception as e:
+                ui(lambda: (say(str(e), "ERROR"), set_busy(False)))
                 return
-            g = grab()
-            if not g:
-                return
-            busy["on"] = True
-            say("Đang kiểm tra…", AMBER)
-            worker(lambda: do_status(g[0], g[1]), "")
-        return go
+            total = len(accs)
+            ui(lambda: (progress.configure(maximum=total, value=0),
+                        bat_lbl.configure(text=f"Đang chạy {total} tài khoản…")))
+            from concurrent.futures import ThreadPoolExecutor
 
-    tk.Button(btn_row, text="✔ CHECK-IN", command=mk(do_checkin, "✔ "),
-              bg=GREEN, fg="white", relief="flat", font=("Segoe UI", 10, "bold"),
-              padx=14, pady=6).pack(side="left", expand=True, fill="x", padx=(0, 4))
-    tk.Button(btn_row, text="⏻ CHECK-OUT", command=mk(do_checkout, "⏻ "),
-              bg=RED, fg="white", relief="flat", font=("Segoe UI", 10, "bold"),
-              padx=14, pady=6).pack(side="left", expand=True, fill="x", padx=4)
-    tk.Button(btn_row, text="⟳ Trạng thái", command=mk_status(),
-              bg="#334155", fg=FG, relief="flat", padx=14, pady=6).pack(side="left", expand=True, fill="x", padx=(4, 0))
+            def one(acc):
+                try:
+                    if mode == "checkin":
+                        lat, lon = OFFICES[acc.get("office", 0)][1:]
+                        photo = pick_photo(acc["email"], acc.get("photoDir") or acc.get("photo") or "")
+                        do_checkin(acc["email"], acc["password"], lat, lon, photo)
+                        return acc["email"], True, f"✔ (ảnh: {os.path.basename(photo)})"
+                    elif mode == "checkout":
+                        do_checkout(acc["email"], acc["password"])
+                        return acc["email"], True, "✔"
+                    else:
+                        return acc["email"], True, do_status(acc["email"], acc["password"]).splitlines()[0]
+                except Exception as ex:
+                    return acc["email"], False, "✘ " + str(ex)
 
-    # ---- Batch ----
-    c5 = card(body); c5.pack(fill="x", pady=4)
-    tk.Label(c5, text="BATCH — chạy mọi tài khoản trong accounts.json (mỗi account 1 thư mục ảnh, tự tráo ảnh)",
-             font=("Segoe UI", 8, "bold"), bg=CARD, fg=SUB).pack(anchor="w")
-    batch_row = tk.Frame(c5, bg=CARD); batch_row.pack(fill="x", pady=2)
+            with ThreadPoolExecutor(max_workers=min(8, total)) as ex:
+                for email, ok, msg in ex.map(one, accs):
+                    counts["ok" if ok else "fail"] += 1
+                    counts["run"] = counts["ok"] + counts["fail"]
+                    ui(lambda e=email, m=msg, ok2=ok, c=counts["run"], t=total: (
+                        say(f"[{e}] {m}", "SUCCESS" if ok2 else "ERROR"),
+                        progress.configure(value=c),
+                        bat_lbl.configure(
+                            text=f"✔ {counts['ok']} thành công   ✘ {counts['fail']} lỗi   / {t}")))
+            ui(lambda: (set_busy(False),
+                        toast(f"Batch {mode}: {counts['ok']} OK / {counts['fail']} lỗi",
+                              GREEN if counts["fail"] == 0 else RED)))
+        threading.Thread(target=run, daemon=True).start()
 
-    def mk_batch(mode):
-        def go():
-            if busy["on"]:
-                return
-            busy["on"] = True
-            say(f"Batch {mode}: đang chạy…", AMBER)
+    bat_row = tk.Frame(bat_card, bg=SURF)
+    bat_row.pack(fill="x", pady=(6, 0))
+    button(bat_row, "✔ BATCH CHECK-IN", GREEN, lambda: run_batch_file("checkin"),
+           font=F_H, padx=12, pady=6).pack(side="left", expand=True, fill="x", padx=(0, 4))
+    button(bat_row, "⏻ BATCH CHECK-OUT", RED, lambda: run_batch_file("checkout"),
+           font=F_H, padx=12, pady=6).pack(side="left", expand=True, fill="x", padx=4)
+    button(bat_row, "⟳ BATCH STATUS", "#253048", lambda: run_batch_file("status"),
+           fg=FG, font=F_H, padx=12, pady=6).pack(side="left", expand=True, fill="x", padx=(4, 0))
 
-            def run():
-                for email, msg in do_batch(mode):
-                    say(f"[{email}] {msg}", GREEN if msg.startswith("✔") else RED)
-            threading.Thread(target=run, daemon=True).start()
-        return go
-
-    tk.Button(batch_row, text="✔ Batch CHECK-IN", command=mk_batch("checkin"),
-              bg=GREEN, fg="white", relief="flat", font=("Segoe UI", 9, "bold"),
-              padx=10, pady=5).pack(side="left", expand=True, fill="x", padx=(0, 4))
-    tk.Button(batch_row, text="⏻ Batch CHECK-OUT", command=mk_batch("checkout"),
-              bg=RED, fg="white", relief="flat", font=("Segoe UI", 9, "bold"),
-              padx=10, pady=5).pack(side="left", expand=True, fill="x", padx=4)
-    tk.Button(batch_row, text="⟳ Batch trạng thái", command=mk_batch("status"),
-              bg="#334155", fg=FG, relief="flat", padx=10, pady=5).pack(side="left", expand=True, fill="x", padx=(4, 0))
-
-    tk.Label(root, text="Lên lịch tự động bằng Windows Task Scheduler (xem README)",
-             bg="#0f172a", fg=SUB, font=("Segoe UI", 8)).pack(pady=(0, 8))
-
-    say("Sẵn sàng. Điền tài khoản rồi bấm nút.")
+    # ─────────────── boot ───────────────
+    say("Sẵn sàng. Nhập tài khoản (＋ để thêm) rồi bấm KIỂM TRA.", "INFO")
+    say("CHECK-IN / CHECK-OUT chạy cho toàn bộ tài khoản trong bảng.", "INFO")
+    pump()
     root.mainloop()
 
 
