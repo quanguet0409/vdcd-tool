@@ -1,0 +1,79 @@
+# Chạy MyVDCD trên server (không cần bật máy tính)
+
+Tool chỉ là HTTP client gọi API `hris.vdcd.vn` → chạy 24/7 trên bất kỳ máy nào có Python 3.8+.
+Không cần PySide6/tkinter cho chế độ server (`server/run.py` chỉ dùng stdlib).
+
+## Cách dùng runner
+
+```bash
+python server/run.py checkin          # check-in toàn bộ accounts.json
+python server/run.py checkout         # check-out
+python server/run.py status           # đọc trạng thái hôm nay
+python server/run.py checkin --email d2@gmail.com
+VDCD_DATA_DIR=/opt/vdcd/data python server/run.py checkin
+```
+
+- Đọc `accounts.json` (cùng schema app: email/password/office/photoDir + `proxy`, khung giờ…)
+  từ `VDCD_DATA_DIR` (mặc định `MyVDCD/data`)
+- Log ghi ra `<data>/logs/server-YYYYMMDD.log`
+- Exit code `1` nếu có nick lỗi → cron/monitoring bắt được
+- Proxy từng nick (`"proxy": "http://…"`) và photo shuffle hoạt động y như app
+
+## Phương án A — VPS (ổn định nhất, ~50–100k VND/tháng)
+
+Một VPS Ubuntu 22/24 (1 vCPU/512MB–1GB là đủ; Oracle Cloud Free ARM / Hetzner / Vultr / Vietnix…).
+
+```bash
+# trên VPS, sau khi ssh vào
+git clone https://github.com/quanguet0409/vdcd-tool.git /opt/vdcd   # hoặc để script tự clone
+bash /opt/vdcd/server/deploy-vps.sh
+# sửa nick thật:
+nano /opt/vdcd/data/accounts.json     # email / password / photoDir / proxy
+# copy ảnh xác thực lên VPS (scp) rồi trỏ photoDir tới file đó, vd /opt/vdcd/data/photo.jpg
+python3 /opt/vdcd/server/run.py status   # test tay
+```
+
+Script tự:
+- cài python3 + cron, set timezone `Asia/Ho_Chi_Minh`
+- thêm 2 dòng cron: **07:55** check-in, **17:30** check-out (T2–T6), mỗi lần `sleep $((RANDOM % 300))` cho tự nhiên
+- tạo mẫu `data/accounts.json` nếu chưa có
+
+Chạy tay không cần cron:
+
+```bash
+VDCD_DATA_DIR=/opt/vdcd/data python3 /opt/vdcd/server/run.py checkin
+```
+
+## Phương án B — GitHub Actions (free, không cần VPS)
+
+Repo đã có 2 workflow: `.github/workflows/attendance-checkin.yml` (cron 00:55 UTC = 07:55 VN, T2–T6)
+và `attendance-checkout.yml` (10:30 UTC = 17:30 VN).
+
+Cần tạo 2 **Repository secrets** (Settings → Secrets and variables → Actions):
+
+| Secret | Nội dung |
+|---|---|
+| `VDCD_ACCOUNTS_JSON` | Nội dung `accounts.json` (JSON array). `photoDir` để `"MyVDCD/data/photo.jpg"` |
+| `VDCD_PHOTO_B64` | ảnh xác thực mã hoá base64: `base64 -w0 photo.jpg` |
+
+Muốn chạy tay: Actions → *MyVDCD check-in* → **Run workflow**.
+
+Lưu ý GitHub Actions:
+- Cron của GitHub có thể trễ 5–15 phút (bình thường), đôi khi bị bỏ nếu hệ thống tải cao → dùng khung giờ rộng (07:30–08:30) vẫn ok
+- Workflow bị **tắt sau 60 ngày repo không có commit** → vào Actions bật lại hoặc commit nhẹ
+- IP là IP của GitHub runner (thay đổi liên tục) — muốn IP cố định thì gắn `proxy` vào từng nick
+- Repo public: secrets vẫn được mã hoá, không lộ. **Không bao giờ commit accounts.json / ảnh thật**
+
+## Phương án C — server bất kỳ có Python (cron tay)
+
+```cron
+VDCD_DATA_DIR=/opt/vdcd/data
+55 7 * * 1-5  python3 /opt/vdcd/server/run.py checkin  >> /opt/vdcd/data/cron.log 2>&1
+30 17 * * 1-5 python3 /opt/vdcd/server/run.py checkout >> /opt/vdcd/data/cron.log 2>&1
+```
+
+## Lưu ý chung
+
+- Server/VPS sẽ để lại `checkinIp` = IP server trong record chấm công (đúng như bản app chạy máy nhà) — dùng `proxy` per-nick nếu cần IP khác
+- Bản app desktop (PySide6) có thêm xem ảnh, sửa từng nick, auto theo khung giờ… — server runner chỉ cần `accounts.json` + ảnh
+- Không cần đồng bộ gì thêm: app và server đọc cùng 1 file schema `accounts.json`

@@ -1,0 +1,32 @@
+name: MyVDCD check-in
+
+on:
+  schedule:
+    - cron: "55 0 * * 1-5"   # 07:55 Asia/Ho_Chi_Minh (UTC+7), T2-T6
+  workflow_dispatch:
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Ho_Chi_Minh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Prepare data from secrets
+        env:
+          ACCOUNTS_JSON: ${{ secrets.VDCD_ACCOUNTS_JSON }}
+          PHOTO_B64: ${{ secrets.VDCD_PHOTO_B64 }}
+        run: |
+          set -e
+          mkdir -p MyVDCD/data
+          printf '%s' "$ACCOUNTS_JSON" > MyVDCD/data/accounts.json
+          if [ -n "$PHOTO_B64" ]; then
+            echo "$PHOTO_B64" | base64 -d > MyVDCD/data/photo.jpg
+          fi
+
+      - name: Run check-in
+        run: python server/run.py checkin

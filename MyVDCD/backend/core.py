@@ -20,7 +20,7 @@ if getattr(sys, "frozen", False):
     APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
 else:
     APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(APP_DIR, "data")
+DATA_DIR = os.environ.get("VDCD_DATA_DIR") or os.path.join(APP_DIR, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 ACCOUNTS_FILE = os.path.join(DATA_DIR, "accounts.json")

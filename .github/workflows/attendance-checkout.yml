@@ -1,0 +1,28 @@
+name: MyVDCD check-out
+
+on:
+  schedule:
+    - cron: "30 10 * * 1-5"  # 17:30 Asia/Ho_Chi_Minh (UTC+7), T2-T6
+  workflow_dispatch:
+
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Ho_Chi_Minh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Prepare data from secrets
+        env:
+          ACCOUNTS_JSON: ${{ secrets.VDCD_ACCOUNTS_JSON }}
+        run: |
+          set -e
+          mkdir -p MyVDCD/data
+          printf '%s' "$ACCOUNTS_JSON" > MyVDCD/data/accounts.json
+
+      - name: Run check-out
+        run: python server/run.py checkout
