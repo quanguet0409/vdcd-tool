@@ -25,7 +25,15 @@ import uuid
 from datetime import datetime
 
 BASE = "https://hris.vdcd.vn/api/v1"
-DIR = os.path.dirname(os.path.abspath(__file__))
+# Console Windows mac dinh cp1252 -> tieng Viet crash. Ep UTF-8.
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
+if getattr(sys, "frozen", False):
+    # exe build: luu config/state canh chieu file .exe
+    DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(DIR, "config.json")
 TOKEN_FILE = os.path.join(DIR, "token.json")
 ATTENDANCE_TYPE_OFFICE = 1
@@ -164,7 +172,104 @@ def do_status(email, password):
     return "\n".join(lines)
 
 
-# ─────────────────────────── GUI ───────────────────────────
+# ────────────────────── BATCH (NHIỀU TÀI KHOẢN) ──────────────────────
+
+ACCOUNTS_FILE = os.path.join(DIR, "accounts.json")
+STATE_FILE = os.path.join(DIR, "state.json")
+
+PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+ACCOUNTS_EXAMPLE = [
+    {
+        "email": "user1@gmail.com",
+        "password": "matkhau1",
+        "office": 0,
+        "photoDir": os.path.join(DIR, "anh", "user1"),
+    },
+    {
+        "email": "user2@gmail.com",
+        "password": "matkhau2",
+        "office": 1,
+        "photoDir": os.path.join(DIR, "anh", "user2"),
+    },
+]
+
+
+def load_accounts():
+    if not os.path.exists(ACCOUNTS_FILE):
+        with open(ACCOUNTS_FILE, "w", encoding="utf-8") as f:
+            json.dump(ACCOUNTS_EXAMPLE, f, ensure_ascii=False, indent=1)
+        raise RuntimeError(
+            f"Chưa có {ACCOUNTS_FILE} — tool vừa tạo file mẫu, điền tài khoản thật vào rồi chạy lại.")
+    accounts = json.load(open(ACCOUNTS_FILE, encoding="utf-8"))
+    if not isinstance(accounts, list) or not accounts:
+        raise RuntimeError("accounts.json phải là mảng tài khoản.")
+    return accounts
+
+
+def load_state():
+    if os.path.exists(STATE_FILE):
+        try:
+            return json.load(open(STATE_FILE, encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=1)
+
+
+def pick_photo(email, photo_dir):
+    """Chọn ngẫu nhiên 1 ảnh trong thư mục, tránh lặp ảnh vừa dùng lần trước.
+    Nếu thư mục chỉ có 1 ảnh thì dùng ảnh đó."""
+    if os.path.isfile(photo_dir):
+        return photo_dir
+    if not os.path.isdir(photo_dir):
+        raise RuntimeError(f"Không tìm thấy thư mục ảnh: {photo_dir}")
+    photos = [os.path.join(photo_dir, f) for f in sorted(os.listdir(photo_dir))
+              if f.lower().endswith(PHOTO_EXTS)]
+    if not photos:
+        raise RuntimeError(f"Thư mục không có ảnh nào: {photo_dir}")
+    if len(photos) == 1:
+        return photos[0]
+    import random
+    state = load_state()
+    last = state.get(email)
+    candidates = [p for p in photos if p != last] or photos
+    chosen = random.choice(candidates)
+    state[email] = chosen
+    save_state(state)
+    return chosen
+
+
+def do_batch(mode="checkin"):
+    """Chạy checkin/checkout cho mọi tài khoản trong accounts.json (song song).
+    Trả về list (email, kết_hoặc_lỗi)."""
+    from concurrent.futures import ThreadPoolExecutor
+    accounts = load_accounts()
+    results = []
+
+    def run_one(acc):
+        email = acc["email"]
+        try:
+            if mode == "checkin":
+                lat, lon = OFFICES[acc.get("office", 0)][1:]
+                photo = pick_photo(email, acc.get("photoDir") or acc.get("photo") or "")
+                msg = do_checkin(email, acc["password"], lat, lon, photo)
+                return email, f"✔ {msg} (ảnh: {os.path.basename(photo)})"
+            elif mode == "checkout":
+                return email, f"✔ {do_checkout(email, acc['password'])}"
+            else:  # status
+                return email, do_status(email, acc["password"])
+        except Exception as e:
+            return email, "✘ LỖI: " + str(e)
+
+    with ThreadPoolExecutor(max_workers=min(8, len(accounts))) as ex:
+        for email, msg in ex.map(run_one, accounts):
+            results.append((email, msg))
+    return results
 
 def run_gui():
     import tkinter as tk
@@ -174,7 +279,7 @@ def run_gui():
 
     root = tk.Tk()
     root.title("MyVDCD Auto Check-in/out")
-    root.geometry("520x560")
+    root.geometry("520x660")
     root.resizable(False, False)
     root.configure(bg="#0f172a")
 
@@ -295,6 +400,34 @@ def run_gui():
     tk.Button(btn_row, text="⟳ Trạng thái", command=mk_status(),
               bg="#334155", fg=FG, relief="flat", padx=14, pady=6).pack(side="left", expand=True, fill="x", padx=(4, 0))
 
+    # ---- Batch ----
+    c5 = card(body); c5.pack(fill="x", pady=4)
+    tk.Label(c5, text="BATCH — chạy mọi tài khoản trong accounts.json (mỗi account 1 thư mục ảnh, tự tráo ảnh)",
+             font=("Segoe UI", 8, "bold"), bg=CARD, fg=SUB).pack(anchor="w")
+    batch_row = tk.Frame(c5, bg=CARD); batch_row.pack(fill="x", pady=2)
+
+    def mk_batch(mode):
+        def go():
+            if busy["on"]:
+                return
+            busy["on"] = True
+            say(f"Batch {mode}: đang chạy…", AMBER)
+
+            def run():
+                for email, msg in do_batch(mode):
+                    say(f"[{email}] {msg}", GREEN if msg.startswith("✔") else RED)
+            threading.Thread(target=run, daemon=True).start()
+        return go
+
+    tk.Button(batch_row, text="✔ Batch CHECK-IN", command=mk_batch("checkin"),
+              bg=GREEN, fg="white", relief="flat", font=("Segoe UI", 9, "bold"),
+              padx=10, pady=5).pack(side="left", expand=True, fill="x", padx=(0, 4))
+    tk.Button(batch_row, text="⏻ Batch CHECK-OUT", command=mk_batch("checkout"),
+              bg=RED, fg="white", relief="flat", font=("Segoe UI", 9, "bold"),
+              padx=10, pady=5).pack(side="left", expand=True, fill="x", padx=4)
+    tk.Button(batch_row, text="⟳ Batch trạng thái", command=mk_batch("status"),
+              bg="#334155", fg=FG, relief="flat", padx=10, pady=5).pack(side="left", expand=True, fill="x", padx=(4, 0))
+
     tk.Label(root, text="Lên lịch tự động bằng Windows Task Scheduler (xem README)",
              bg="#0f172a", fg=SUB, font=("Segoe UI", 8)).pack(pady=(0, 8))
 
@@ -319,6 +452,19 @@ def main():
             print("[OK]", do_checkout(cfg["email"], cfg["password"]))
         elif cmd == "status":
             print(do_status(cfg["email"], cfg["password"]))
+        elif cmd == "batch-checkin":
+            for email, msg in do_batch("checkin"):
+                print(f"[{email}] {msg}")
+        elif cmd == "batch-checkout":
+            for email, msg in do_batch("checkout"):
+                print(f"[{email}] {msg}")
+        elif cmd == "batch-status":
+            for email, msg in do_batch("status"):
+                print(f"[{email}]\n{msg}")
+        elif cmd == "accounts":
+            print("Tài khoản trong", ACCOUNTS_FILE)
+            for i, a in enumerate(load_accounts(), 1):
+                print(f"  {i}. {a['email']} | cơ sở {a.get('office', 0)} | ảnh: {a.get('photoDir', '')}")
         else:
             print(__doc__)
     except RuntimeError as e:

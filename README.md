@@ -44,6 +44,40 @@ python vdcd_tool.py checkin
 python vdcd_tool.py checkout
 ```
 
+## Batch — nhiều tài khoản (GUI + CLI)
+
+Điền `accounts.json` (tool tự tạo file mẫu khi chạy lần đầu):
+
+```json
+[
+  { "email": "user1@gmail.com", "password": "…", "office": 0, "photoDir": "C:\\anh\\user1" },
+  { "email": "user2@gmail.com", "password": "…", "office": 1, "photoDir": "C:\\anh\\user2" }
+]
+```
+
+- `photoDir` = thư mục ảnh của tài khoản đó. Mỗi lần check-in tool **chọn ngẫu nhiên 1 ảnh trong thư mục, không lặp ảnh vừa dùng** (`state.json` ghi nhớ). Nếu thư mục chỉ có 1 ảnh thì dùng ảnh đó.
+- CLI: `python vdcd_tool.py batch-checkin` · `batch-checkout` · `batch-status` · `accounts`
+- GUI: 3 nút Batch ở dưới cùng.
+- Tất cả tài khoản chạy **song song** (tối đa 8 luồng).
+
+## Bản .exe (không cần cài Python)
+
+Tải `MyVDCD-Tool.exe` từ tab **Releases**. Đặt file anywhere, chạy:
+
+```bat
+MyVDCD-Tool.exe                :: GUI
+MyVDCD-Tool.exe batch-checkin  :: CLI batch
+```
+
+`config.json` / `accounts.json` / `token.json` được ghi **cạnh file exe**.
+
+Build exe từ source (nếu tự build):
+
+```bash
+pip install pyinstaller
+pyinstaller --onefile --name MyVDCD-Tool vdcd_tool.py
+```
+
 ## Hẹn giờ tự động (Windows Task Scheduler)
 
 ```bat
@@ -60,6 +94,8 @@ schtasks /Create /TN "VDCD_Checkout" /TR "\"C:\Path\to\python.exe\" \"C:\vdcd-to
 |---|---|---|
 | `vdcd_tool.py` | Toàn bộ tool (GUI + CLI) | ✅ |
 | `config.json` | Email/mật khẩu/toạ độ/ảnh | ❌ gitignored |
+| `accounts.json` | Danh sách tài khoản batch (có mật khẩu!) | ❌ gitignored |
+| `state.json` | Ghi nhớ ảnh đã dùng (shuffle) | ❌ gitignored |
 | `token.json` | JWT cache | ❌ gitignored |
 | `anhithe.jpg` | Ảnh xác thực của bạn | ❌ gitignored |
 

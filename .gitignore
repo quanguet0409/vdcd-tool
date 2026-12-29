@@ -1,7 +1,15 @@
 # Thong tin nhay cam - khong commit
 config.json
+accounts.json
+state.json
 token.json
 anhithe.jpg
 *.jpg
+*.jpeg
 *.png
+*.webp
+anh/
 __pycache__/
+build/
+dist/
+*.spec
