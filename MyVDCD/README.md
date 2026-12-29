@@ -64,6 +64,22 @@ Các key này là **tuỳ chọn bổ sung** trong `accounts.json` — schema c�
 ]
 ```
 
+## Proxy riêng cho từng nick (mỗi nick 1 IP)
+
+Trong **Accounts → Edit/Add** có ô **Proxy riêng cho nick này** — điền proxy dạng:
+
+```
+http://user:pass@ip:port
+https://user:pass@ip:port
+socks5://user:pass@ip:port      (cần pysocks — exe đã bundle sẵn)
+```
+
+- Toàn bộ request của nick đó (**login, upload ảnh, check-in, check-out, status, auto** đều đi qua proxy này) → server thấy IP của proxy, không thấy IP thật.
+- Để trống = dùng IP thật như cũ.
+- Nick hiện proxy sẽ thấy dòng `proxy http://...` nhỏ dưới email trong bảng Accounts.
+- Proxy chết/sai → lỗi báo rõ *"Không kết nối được proxy ..."* trong Console.
+- Muốn mỗi nick 1 IP: mua/rotate proxy (residential/datacenter) rồi gán 1 proxy vào từng nick trong accounts.json (`"proxy": "http://..."`).
+
 ## Xử lý "Bạn đã chấm công hôm nay"
 
 Khi server trả lỗi này (đã có record trong ngày), app không báo lỗi đỏ mà hiện toast thông tin **"Đã chấm công hôm nay · ảnh …"** và cập nhật trạng thái thật từ `attendance-today`.

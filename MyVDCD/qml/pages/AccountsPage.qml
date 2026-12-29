@@ -135,7 +135,17 @@ Item {
                     anchors.fill: parent
                     anchors.leftMargin: 12; anchors.rightMargin: 12
                     spacing: 10
-                    Text { text: modelData.email; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.preferredWidth: 230 }
+                    ColumnLayout {
+                        Layout.preferredWidth: 230
+                        spacing: 0
+                        Text { text: modelData.email; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Text {
+                            visible: !!(modelData.proxy && modelData.proxy.length)
+                            text: modelData.proxy ? ("proxy " + modelData.proxy) : ""
+                            color: Theme.primary; font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(9)
+                            elide: Text.ElideMiddle; Layout.fillWidth: true
+                        }
+                    }
                     Text {
                         text: page.showPasswords ? "••••••••" : "••••••••"
                         color: Theme.txt2; font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(12)

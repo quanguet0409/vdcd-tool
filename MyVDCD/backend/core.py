@@ -40,6 +40,7 @@ DEFAULT_ACCOUNT = {
     "email": "", "password": "", "office": 0, "photoDir": "",
     "checkinFrom": "07:30", "checkinTo": "08:30",
     "checkoutFrom": "17:00", "checkoutTo": "18:00", "auto": False,
+    "proxy": "",
 }
 
 
@@ -109,7 +110,47 @@ def account_public(acc):
 
 # ───────────────────────── HTTP layer ─────────────────────────
 
-def http(path, method="GET", body=None, token=None, raw=None, content_type=None):
+_OPENER_CACHE = {}
+
+
+def _opener(proxy):
+    """Return an opener routing through proxy (http/https/socks). None = direct."""
+    proxy = (proxy or "").strip()
+    if not proxy:
+        return None
+    if proxy in _OPENER_CACHE:
+        return _OPENER_CACHE[proxy]
+    if proxy.lower().startswith("socks"):
+        # socks cần requests + PySocks; xử lý ở nhánh riêng trong http()
+        _OPENER_CACHE[proxy] = None
+        return None
+    handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+    op = urllib.request.build_opener(handler)
+    _OPENER_CACHE[proxy] = op
+    return op
+
+
+def _http_socks(url, method, headers, data, proxy):
+    """SOCKS proxy qua requests + PySocks (nếu có cài)."""
+    try:
+        import requests
+    except Exception:
+        raise RuntimeError("SOCKS proxy cần cài gói 'requests' + 'pysocks'")
+    proxies = {"http": proxy, "https": proxy}
+    try:
+        r = requests.request(method, url, headers=headers, data=data, proxies=proxies, timeout=30)
+    except Exception as e:
+        raise RuntimeError(f"Không kết nối được proxy {proxy}: {e}") from None
+    if r.status_code >= 400:
+        try:
+            payload = r.json()
+        except Exception:
+            payload = {"message": r.text[:300]}
+        raise RuntimeError(payload.get("message") or f"HTTP {r.status_code}")
+    return r.text
+
+
+def http(path, method="GET", body=None, token=None, raw=None, content_type=None, proxy=None):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -124,10 +165,21 @@ def http(path, method="GET", body=None, token=None, raw=None, content_type=None)
     elif method == "POST":
         data = b"{}"
         headers["Content-Type"] = "application/json"
+    proxy = (proxy or "").strip()
+
+    if proxy.lower().startswith("socks"):
+        text = _http_socks(BASE + path, method, headers, data, proxy)
+        return json.loads(text) if text else {}
+
     req = urllib.request.Request(BASE + path, method=method, data=data, headers=headers)
+    op = _opener(proxy)
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            text = r.read().decode("utf-8", "ignore")
+        if op is not None:
+            with op.open(req, timeout=30) as r:
+                text = r.read().decode("utf-8", "ignore")
+        else:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                text = r.read().decode("utf-8", "ignore")
     except urllib.error.HTTPError as e:
         text = e.read().decode("utf-8", "ignore")
         try:
@@ -135,12 +187,16 @@ def http(path, method="GET", body=None, token=None, raw=None, content_type=None)
         except ValueError:
             payload = {"message": text[:300]}
         raise RuntimeError(payload.get("message") or f"HTTP {e.code}") from None
+    except Exception as e:
+        if proxy:
+            raise RuntimeError(f"Không kết nối được proxy {proxy}: {e}") from None
+        raise
     return json.loads(text) if text else {}
 
 
-def api_login(email, password):
+def api_login(email, password, proxy=None):
     res = http("/authentication/jwt/login", method="POST", body={
-        "email": (email or "").lower(), "password": password, "rememberMe": True})
+        "email": (email or "").lower(), "password": password, "rememberMe": True}, proxy=proxy)
     data = res.get("data") or {}
     if not data.get("tokenString"):
         raise RuntimeError(res.get("message") or "Đăng nhập thất bại")
@@ -152,7 +208,7 @@ def api_login(email, password):
     return cache
 
 
-def get_token(email, password):
+def get_token(email, password, proxy=None):
     tokens = load_json(TOKENS_FILE, {})
     cache = tokens.get((email or "").lower())
     if cache:
@@ -162,10 +218,10 @@ def get_token(email, password):
                 return cache
         except Exception:
             pass
-    return api_login(email, password)
+    return api_login(email, password, proxy=proxy)
 
 
-def upload_photo(token, photo):
+def upload_photo(token, photo, proxy=None):
     if not photo or not os.path.exists(photo):
         raise RuntimeError(f"Không tìm thấy ảnh: {photo}")
     mime = mimetypes.guess_type(photo)[0] or "image/jpeg"
@@ -176,7 +232,7 @@ def upload_photo(token, photo):
            f"filename=\"{os.path.basename(photo)}\"\r\nContent-Type: {mime}\r\n\r\n"
            ).encode() + img + f"\r\n--{boundary}--\r\n".encode()
     res = http("/upload/blob/attach", method="POST", raw=raw, token=token,
-               content_type="multipart/form-data; boundary=" + boundary)
+               content_type="multipart/form-data; boundary=" + boundary, proxy=proxy)
     att_id = (res.get("data") or {}).get("id")
     if not att_id:
         raise RuntimeError("Upload ảnh thất bại: " + str(res.get("message")))
@@ -219,10 +275,10 @@ def list_photos(photo_dir):
 
 # ───────────────────── attendance ops ─────────────────────
 
-def today_status(email, password):
+def today_status(email, password, proxy=None):
     """Read today's attendance for the account (login + attendance-today)."""
-    cache = get_token(email, password)
-    res = http(f"/attendances/{cache['userId']}/attendance-today", token=cache["token"])
+    cache = get_token(email, password, proxy=proxy)
+    res = http(f"/attendances/{cache['userId']}/attendance-today", token=cache["token"], proxy=proxy)
     rows = res.get("data") or []
     row = rows[0] if isinstance(rows, list) and rows else (rows if isinstance(rows, dict) else None)
     out = {"checkedIn": False, "checkedOut": False, "checkinAt": None,
@@ -243,15 +299,15 @@ def today_status(email, password):
     return out
 
 
-def do_checkin(email, password, lat, lon, photo):
+def do_checkin(email, password, lat, lon, photo, proxy=None):
     """Returns (ok, already, message). 'already' when server says đã chấm công."""
-    cache = get_token(email, password)
-    att_id = upload_photo(cache["token"], photo)
+    cache = get_token(email, password, proxy=proxy)
+    att_id = upload_photo(cache["token"], photo, proxy=proxy)
     payload = {"attendanceType": ATTENDANCE_TYPE_OFFICE,
                "location": {"latitude": lat, "longitude": lon, "radius": 10000},
                "checkinImageAttachmentIds": [att_id]}
     try:
-        res = http("/attendances/checkin", method="POST", body=payload, token=cache["token"])
+        res = http("/attendances/checkin", method="POST", body=payload, token=cache["token"], proxy=proxy)
         return True, False, res.get("message") or "Check-in thành công"
     except RuntimeError as e:
         msg = str(e)
@@ -260,11 +316,11 @@ def do_checkin(email, password, lat, lon, photo):
         return False, False, msg
 
 
-def do_checkout(email, password):
-    cache = get_token(email, password)
+def do_checkout(email, password, proxy=None):
+    cache = get_token(email, password, proxy=proxy)
     try:
         res = http("/attendances/checkout", method="POST",
-                   body={"attendanceType": ATTENDANCE_TYPE_OFFICE}, token=cache["token"])
+                   body={"attendanceType": ATTENDANCE_TYPE_OFFICE}, token=cache["token"], proxy=proxy)
         return True, False, res.get("message") or "Check-out thành công"
     except RuntimeError as e:
         return False, False, str(e)
@@ -342,9 +398,10 @@ def checkin_account(acc, offices):
     """Full checkin for one account dict. Returns (ok, already, msg, photo_name)."""
     office = account_office(acc, offices)
     photo = pick_photo(acc["email"], acc.get("photoDir", ""))
-    ok, already, msg = do_checkin(acc["email"], acc["password"], office[1], office[2], photo)
+    proxy = acc.get("proxy", "")
+    ok, already, msg = do_checkin(acc["email"], acc["password"], office[1], office[2], photo, proxy=proxy)
     return ok, already, msg, os.path.basename(photo)
 
 
 def checkout_account(acc):
-    return do_checkout(acc["email"], acc["password"])
+    return do_checkout(acc["email"], acc["password"], proxy=acc.get("proxy", ""))

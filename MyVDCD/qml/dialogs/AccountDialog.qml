@@ -11,7 +11,7 @@ Popup {
     dim: true
     padding: 0
     width: 620
-    height: 720
+    height: 800
     anchors.centerIn: Overlay.overlay
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 150 } }
@@ -23,6 +23,7 @@ Popup {
     property string fPass: ""
     property int fOffice: 0
     property string fPhoto: ""
+    property string fProxy: ""
     property string ciFrom: "07:30"
     property string ciTo: "08:30"
     property string coFrom: "17:00"
@@ -41,9 +42,11 @@ Popup {
             coFrom = acc.checkoutFrom || "17:00"
             coTo = acc.checkoutTo || "18:00"
             fAuto = !!acc.auto
+            fProxy = acc.proxy || ""
         } else {
             fEmail = ""; fPass = ""; fOffice = 0; fPhoto = ""
             ciFrom = "07:30"; ciTo = "08:30"; coFrom = "17:00"; coTo = "18:00"; fAuto = false
+            fProxy = ""
         }
         open()
     }
@@ -127,6 +130,20 @@ Popup {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            Field {
+                Layout.fillWidth: true
+                label: "Proxy riêng cho nick này (tuỳ chọn) — mỗi nick 1 IP"
+                placeholder: "http://user:pass@ip:port  ·  socks5://ip:port"
+                hint: "Để trống = đi IP thật. Có proxy = toàn bộ login / upload ảnh / check-in / check-out / status của nick đi qua proxy này."
+                implicitHeight: 82
+                text: dlg.fProxy
+                onEdited: function (t) { dlg.fProxy = t }
+            }
+        }
+
         // Auto time windows
         Rectangle {
             Layout.fillWidth: true
@@ -178,7 +195,8 @@ Popup {
                     bridge.saveAccount(dlg.editIndex, {
                         "email": dlg.fEmail, "password": dlg.fPass, "office": dlg.fOffice,
                         "photoDir": dlg.fPhoto, "checkinFrom": dlg.ciFrom, "checkinTo": dlg.ciTo,
-                        "checkoutFrom": dlg.coFrom, "checkoutTo": dlg.coTo, "auto": dlg.fAuto
+                        "checkoutFrom": dlg.coFrom, "checkoutTo": dlg.coTo, "auto": dlg.fAuto,
+                        "proxy": dlg.fProxy
                     })
                     dlg.close()
                 }

@@ -97,6 +97,7 @@ class AppBridge(QObject):
                 "password": acc.get("password", ""),
                 "office": acc.get("office", 0),
                 "photoDir": acc.get("photoDir", ""),
+                "proxy": acc.get("proxy", ""),
                 "checkinFrom": acc.get("checkinFrom", ""),
                 "checkinTo": acc.get("checkinTo", ""),
                 "checkoutFrom": acc.get("checkoutFrom", ""),
@@ -174,7 +175,7 @@ class AppBridge(QObject):
         def one(acc):
             email = acc["email"]
             try:
-                st = core.today_status(email, acc["password"])
+                st = core.today_status(email, acc["password"], proxy=acc.get("proxy", ""))
                 return email, st, True, ""
             except Exception as e:
                 return email, None, False, str(e)
@@ -229,7 +230,7 @@ class AppBridge(QObject):
                         text = ("Đã chấm công hôm nay" if already else "Check-in OK")
                         text += f" · ảnh {photo}"
                         if not already:
-                            st = core.today_status(acc["email"], acc["password"])
+                            st = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                             self._status[acc["email"]] = st
                             self._failed.discard(acc["email"])
                         return acc["email"], True, text, int((time.time() - t0) * 1000)
@@ -242,7 +243,7 @@ class AppBridge(QObject):
                         return acc["email"], True, "Check-out OK", int((time.time() - t0) * 1000)
                     return acc["email"], False, msg, int((time.time() - t0) * 1000)
                 else:  # status
-                    st = core.today_status(acc["email"], acc["password"])
+                    st = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                     self._status[acc["email"]] = st
                     self._failed.discard(acc["email"])
                     return acc["email"], True, st["text"], int((time.time() - t0) * 1000)
@@ -287,10 +288,17 @@ class AppBridge(QObject):
         if not email or not pwd:
             self.toast.emit("Email và mật khẩu là bắt buộc", "error")
             return
+        proxy = (data.get("proxy") or "").strip()
+        if proxy and not (proxy.startswith("http://") or proxy.startswith("https://")
+                          or proxy.startswith("socks5://") or proxy.startswith("socks5h://")
+                          or proxy.startswith("socks4://")):
+            self.toast.emit("Proxy phải bắt đầu bằng http://, https:// hoặc socks5://", "error")
+            return
         acc = {
             "email": email, "password": pwd,
             "office": int(data.get("office", 0) or 0),
             "photoDir": data.get("photoDir", ""),
+            "proxy": proxy,
             "checkinFrom": data.get("checkinFrom", "") or "07:30",
             "checkinTo": data.get("checkinTo", "") or "08:30",
             "checkoutFrom": data.get("checkoutFrom", "") or "17:00",
@@ -337,7 +345,7 @@ class AppBridge(QObject):
 
         def run():
             try:
-                st = core.today_status(email, acc["password"])
+                st = core.today_status(email, acc["password"], proxy=acc.get("proxy", ""))
                 self._status[email] = st
                 self._failed.discard(email)
                 self.accountVerified.emit(email, True, st["text"])
@@ -390,7 +398,7 @@ class AppBridge(QObject):
                 if mode == "checkin":
                     ok, already, msg, photo = core.checkin_account(acc, offices)
                     if ok:
-                        st = core.today_status(acc["email"], acc["password"])
+                        st = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                         self._status[acc["email"]] = st
                         self._failed.discard(acc["email"])
                         text = ("Đã chấm công hôm nay" if already else "Check-in OK") + f" · ảnh {photo}"
@@ -403,7 +411,7 @@ class AppBridge(QObject):
                 elif mode == "checkout":
                     ok, already, msg = core.checkout_account(acc)
                     if ok:
-                        st = core.today_status(acc["email"], acc["password"])
+                        st = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                         self._status[acc["email"]] = st
                         self._failed.discard(acc["email"])
                         self._log("SUCCESS", f"[{acc['email']}] Check-out OK")
@@ -413,7 +421,7 @@ class AppBridge(QObject):
                         self._log("ERROR", f"[{acc['email']}] {msg}")
                         self.toast.emit(msg, "error")
                 else:
-                    st = core.today_status(acc["email"], acc["password"])
+                    st = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                     self._status[acc["email"]] = st
                     self._failed.discard(acc["email"])
                     self._log("SUCCESS", f"[{acc['email']}] {st['text']}")
@@ -509,7 +517,7 @@ class AppBridge(QObject):
                     if ok:
                         core.mark_auto_done(acc["email"], kind)
                         try:
-                            self._status[acc["email"]] = core.today_status(acc["email"], acc["password"])
+                            self._status[acc["email"]] = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                         except Exception:
                             pass
                         self._failed.discard(acc["email"])
