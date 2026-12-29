@@ -1,0 +1,7 @@
+# Thong tin nhay cam - khong commit
+config.json
+token.json
+anhithe.jpg
+*.jpg
+*.png
+__pycache__/
