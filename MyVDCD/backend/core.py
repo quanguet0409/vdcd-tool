@@ -194,7 +194,7 @@ def http(path, method="GET", body=None, token=None, raw=None, content_type=None,
     req = urllib.request.Request(BASE + path, method=method, data=data, headers=headers)
     text = ""
     last_err = None
-    for attempt, tls12 in enumerate((False, True)):
+    for attempt, tls12 in enumerate((True, False)):
         op = _opener(proxy, tls12=tls12)
         try:
             if op is not None:
