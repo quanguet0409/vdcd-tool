@@ -17,10 +17,17 @@ Flickable {
     property bool animations: settings.animations !== undefined ? settings.animations : true
     property string latText: ""
     property string lonText: ""
+    property string ghToken: ""
+    property string ghRepo: "quanguet0409/vdcd-tool"
 
     Connections {
         target: bridge
-        function onSettingsChanged() { page.settings = bridge.settings; page.fontScale = bridge.settings.fontScale; page.animations = bridge.settings.animations }
+        function onSettingsChanged() {
+            page.settings = bridge.settings
+            page.fontScale = bridge.settings.fontScale
+            page.animations = bridge.settings.animations
+            page.ghRepo = bridge.settings.ghRepo || "quanguet0409/vdcd-tool"
+        }
         function onOfficesChanged() { page.offices = bridge.offices }
     }
     function save() {
@@ -117,6 +124,66 @@ Flickable {
                         text: "Mở bản đồ"; ghost: true
                         onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/#map=16/21.0133/105.8278")
                     }
+                }
+            }
+        }
+
+        // GitHub Actions (cloud auto — server miễn phí)
+        Rectangle {
+            Layout.fillWidth: true
+            radius: 14; color: Theme.surf; border.color: Theme.border; border.width: 1
+            implicitHeight: ghCol.implicitHeight + 28
+            ColumnLayout {
+                id: ghCol
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 10
+                RowLayout {
+                    Text { text: "GITHUB ACTIONS — CLOUD AUTO"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: page.settings.ghTokenSet ? "● đã lưu token" : "○ chưa có token"
+                        color: page.settings.ghTokenSet ? Theme.success : Theme.warning
+                        font.family: "Segoe UI"; font.pixelSize: Theme.fs(11)
+                    }
+                }
+                Text {
+                    text: "Token GitHub (fine-grained hoặc classic) có quyền Actions: read & write trên repo. Token chỉ lưu trong config.json ở máy — không ghi log, không lên git."
+                    color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                RowLayout {
+                    spacing: 10
+                    Field {
+                        Layout.preferredWidth: 360
+                        label: "GitHub token"; password: true; placeholder: "ghp_… / github_pat_…"; implicitHeight: 60
+                        text: page.ghToken
+                        onEdited: function (t) { page.ghToken = t }
+                    }
+                    Field {
+                        Layout.preferredWidth: 260
+                        label: "Repo (owner/name)"; placeholder: "quanguet0409/vdcd-tool"; implicitHeight: 60
+                        text: page.ghRepo
+                        onEdited: function (t) { page.ghRepo = t }
+                    }
+                    AppButton {
+                        text: "Lưu & kiểm tra"; color: Theme.primary
+                        Layout.alignment: Qt.AlignBottom
+                        onClicked: bridge.saveGitHub(page.ghToken, page.ghRepo)
+                    }
+                    AppButton {
+                        text: "Mở Actions ↗"; ghost: true
+                        Layout.alignment: Qt.AlignBottom
+                        onClicked: Qt.openUrlExternally("https://github.com/" + page.ghRepo + "/actions")
+                    }
+                    AppButton {
+                        text: "Tạo token ↗"; ghost: true
+                        Layout.alignment: Qt.AlignBottom
+                        onClicked: Qt.openUrlExternally("https://github.com/settings/tokens")
+                    }
+                }
+                Text {
+                    text: "Sau khi lưu: về Overview bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT — app gửi lệnh lên GitHub Actions, máy nhà không cần treo, kết quả sẽ hiện trong Activity Console + toast."
+                    color: Theme.border; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
             }
         }

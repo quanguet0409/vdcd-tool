@@ -52,6 +52,20 @@ def write_log():
 
 
 def one(acc, mode, offices):
+    last = None
+    for attempt in range(3):
+        last = one_once(acc, mode, offices)
+        if last[1]:
+            return last
+        err = str(last[2]).lower()
+        if attempt < 2 and ("timed out" in err or "timeout" in err or "connection" in err or "reset" in err):
+            time.sleep(4)
+            continue
+        return last
+    return last
+
+
+def one_once(acc, mode, offices):
     email = acc.get("email", "")
     proxy = acc.get("proxy", "")
     t0 = time.time()

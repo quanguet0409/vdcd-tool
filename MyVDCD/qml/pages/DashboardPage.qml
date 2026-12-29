@@ -15,12 +15,14 @@ Flickable {
     property var stats: bridge.stats
     property var accounts: bridge.accounts
     property var logs: bridge.logs
+    property var settings: bridge.settings
 
     Connections {
         target: bridge
         function onStatsChanged() { page.stats = bridge.stats }
         function onAccountsChanged() { page.accounts = bridge.accounts }
         function onLogsChanged() { page.logs = bridge.logs }
+        function onSettingsChanged() { page.settings = bridge.settings }
     }
 
     ColumnLayout {
@@ -55,6 +57,43 @@ Flickable {
             StatCard { Layout.fillWidth: true; title: "Checked In"; value: String(page.stats.checkedIn ?? 0); glyph: "✓"; accent: Theme.success; sub: "đã vào ca hôm nay" }
             StatCard { Layout.fillWidth: true; title: "Checked Out"; value: String(page.stats.checkedOut ?? 0); glyph: "⏻"; accent: Theme.primary; sub: "đã kết thúc ca" }
             StatCard { Layout.fillWidth: true; title: "Failed Tasks"; value: String(page.stats.failed ?? 0); glyph: "!"; accent: Theme.danger; sub: "tác vụ lỗi gần nhất" }
+        }
+
+        // cloud auto (GitHub Actions — server miễn phí)
+        Rectangle {
+            Layout.fillWidth: true
+            radius: 14; color: Theme.surf; border.color: Theme.border; border.width: 1
+            implicitHeight: cloudRow.implicitHeight + 26
+            RowLayout {
+                id: cloudRow
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: 13
+                spacing: 12
+                ColumnLayout {
+                    spacing: 1
+                    Text { text: "CLOUD AUTO — GitHub Actions (server miễn phí, không cần bật máy 24/7)"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                    Text {
+                        text: page.settings.ghTokenSet
+                              ? ("Token ✓ · " + page.settings.ghRepo + " · bấm nút để chạy check-in/out trên cloud")
+                              : "Chưa cấu hình GitHub token — vào Settings → GitHub Actions để nhập token"
+                        color: page.settings.ghTokenSet ? Theme.txt2 : Theme.warning
+                        font.family: "Segoe UI"; font.pixelSize: Theme.fs(11)
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                AppButton {
+                    text: "☁ AUTO CHECK-IN"; color: Theme.success; fontSize: 13; implicitHeight: 44; implicitWidth: 190
+                    onClicked: bridge.cloudAuto("checkin")
+                }
+                AppButton {
+                    text: "☁ AUTO CHECK-OUT"; color: Theme.danger; fontSize: 13; implicitHeight: 44; implicitWidth: 190
+                    onClicked: bridge.cloudAuto("checkout")
+                }
+                AppButton {
+                    text: "Actions ↗"; ghost: true; fontSize: 12; implicitHeight: 44
+                    onClicked: Qt.openUrlExternally("https://github.com/" + page.settings.ghRepo + "/actions")
+                }
+            }
         }
 
         // two columns

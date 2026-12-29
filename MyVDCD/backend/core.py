@@ -132,6 +132,10 @@ def _is_handshake_timeout(e):
     return "handshake operation timed out" in s or "handshake timeout" in s
 
 
+def _is_timeout(e):
+    return "timed out" in str(e).lower()
+
+
 def _opener(proxy, tls12=False):
     """Return an opener routing through proxy (http/https/socks). None = direct."""
     proxy = (proxy or "").strip()
@@ -194,33 +198,39 @@ def http(path, method="GET", body=None, token=None, raw=None, content_type=None,
     req = urllib.request.Request(BASE + path, method=method, data=data, headers=headers)
     text = ""
     last_err = None
-    for attempt, tls12 in enumerate((True, False)):
-        op = _opener(proxy, tls12=tls12)
-        try:
-            if op is not None:
-                with op.open(req, timeout=30) as r:
-                    text = r.read().decode("utf-8", "ignore")
-            else:
-                with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx(tls12)) as r:
-                    text = r.read().decode("utf-8", "ignore")
-            last_err = None
-            break
-        except urllib.error.HTTPError as e:
-            text = e.read().decode("utf-8", "ignore")
+    for nettry in range(3):          # retry khi timeout (mạng chập chờn / bị tarpit)
+        ok_done = False
+        for attempt, tls12 in enumerate((True, False)):
+            op = _opener(proxy, tls12=tls12)
             try:
-                payload = json.loads(text)
-            except ValueError:
-                payload = {"message": text[:300]}
-            raise RuntimeError(payload.get("message") or f"HTTP {e.code}") from None
-        except Exception as e:
-            last_err = e
-            # thử lại 1 lần với TLS 1.2 nếu handshake timeout
-            if attempt == 0 and _is_handshake_timeout(e):
-                continue
-            if proxy and "proxy" in str(e).lower() or "refused" in str(e).lower():
-                raise RuntimeError(f"Không kết nối được proxy {proxy}: {e}") from None
-            raise
-    if last_err is not None:
+                if op is not None:
+                    with op.open(req, timeout=30) as r:
+                        text = r.read().decode("utf-8", "ignore")
+                else:
+                    with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx(tls12)) as r:
+                        text = r.read().decode("utf-8", "ignore")
+                ok_done = True
+                last_err = None
+                break
+            except urllib.error.HTTPError as e:
+                text = e.read().decode("utf-8", "ignore")
+                try:
+                    payload = json.loads(text)
+                except ValueError:
+                    payload = {"message": text[:300]}
+                raise RuntimeError(payload.get("message") or f"HTTP {e.code}") from None
+            except Exception as e:
+                last_err = e
+                if attempt == 0 and _is_handshake_timeout(e):
+                    continue
+                if proxy and ("proxy" in str(e).lower() or "refused" in str(e).lower()):
+                    raise RuntimeError(f"Không kết nối được proxy {proxy}: {e}") from None
+                break
+        if ok_done:
+            break
+        if nettry < 2 and last_err is not None and _is_timeout(last_err):
+            time.sleep(1.5)
+            continue
         raise last_err
     return json.loads(text) if text else {}
 
@@ -436,3 +446,54 @@ def checkin_account(acc, offices):
 
 def checkout_account(acc):
     return do_checkout(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
+
+
+# ───────────────────── GitHub Actions (cloud auto, free) ─────────────────────
+
+GITHUB_API = "https://api.github.com"
+
+
+def gh_request(method, path, token, body=None, timeout=30):
+    """Call GitHub REST API. path relative to https://api.github.com (bắt đầu bằng /)."""
+    url = path if path.startswith("http") else GITHUB_API + path
+    headers = {"Accept": "application/vnd.github+json",
+               "Authorization": "Bearer " + (token or "").strip(),
+               "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "MyVDCD-AutoAttendance"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, method=method, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read().decode("utf-8", "ignore")
+            return r.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", "ignore")
+        try:
+            payload = json.loads(raw)
+            msg = payload.get("message") or raw[:200]
+        except ValueError:
+            msg = raw[:200] or f"HTTP {e.code}"
+        raise RuntimeError(f"GitHub {e.code}: {msg}") from None
+    except Exception as e:
+        raise RuntimeError(f"Không kết nối được GitHub: {e}") from None
+
+
+def gh_dispatch(token, repo, workflow, ref="main"):
+    """Kích hoạt workflow_dispatch. Trả về thời điểm dispatch (UTC) để poll run mới."""
+    st, _ = gh_request("POST", f"/repos/{repo}/actions/workflows/{workflow}/dispatches",
+                       token, {"ref": ref})
+    return st
+
+
+def gh_latest_run(token, repo, workflow):
+    st, data = gh_request("GET", f"/repos/{repo}/actions/workflows/{workflow}/runs?per_page=1", token)
+    runs = (data or {}).get("workflow_runs") or []
+    return runs[0] if runs else None
+
+
+def gh_run(token, repo, run_id):
+    st, data = gh_request("GET", f"/repos/{repo}/actions/runs/{run_id}", token)
+    return data

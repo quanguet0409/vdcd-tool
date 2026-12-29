@@ -132,7 +132,9 @@ class AppBridge(QObject):
                 "animations": bool(self._cfg.get("animations", True)),
                 "customLat": self._cfg.get("custom_lat"),
                 "customLon": self._cfg.get("custom_lon"),
-                "dataDir": core.DATA_DIR}
+                "dataDir": core.DATA_DIR,
+                "ghTokenSet": bool((self._cfg.get("ghToken") or "").strip()),
+                "ghRepo": self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"}
 
     settings = Property("QVariantMap", _settings_dict, notify=settingsChanged)
 
@@ -433,6 +435,90 @@ class AppBridge(QObject):
             self._emit_stats()
             self._emit_accounts()
             self._set_busy(False)
+        self._pool.submit(run)
+
+    # ─────────────────── GitHub Actions (cloud auto) ───────────────────
+
+    @Slot(str, str)
+    def saveGitHub(self, token, repo):
+        """Lưu GitHub token + repo (token không bao giờ ghi log)."""
+        token = (token or "").strip()
+        repo = (repo or "").strip() or "quanguet0409/vdcd-tool"
+        if not token:
+            self.toast.emit("Chưa nhập GitHub token", "error")
+            return
+        try:
+            core.gh_request("GET", f"/repos/{repo}", token)
+        except Exception as e:
+            self._log("ERROR", f"GitHub token/repo lỗi: {e}")
+            self.toast.emit(f"Token/repo lỗi: {e}", "error")
+            return
+        self._cfg["ghToken"] = token
+        self._cfg["ghRepo"] = repo
+        core.save_config(self._cfg)
+        self.settingsChanged.emit()
+        self._log("SUCCESS", f"Đã lưu GitHub token · repo {repo}")
+        self.toast.emit("Đã lưu GitHub token ✓", "success")
+
+    @Slot(str)
+    def cloudAuto(self, mode):
+        """mode: checkin | checkout — bấm 1 nút là chạy AUTO trên GitHub Actions (server miễn phí).
+        Máy nhà chỉ gửi lệnh dispatch, không cần treo 24/7."""
+        if mode not in ("checkin", "checkout"):
+            return
+        token = (self._cfg.get("ghToken") or "").strip()
+        repo = self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"
+        if not token:
+            self.toast.emit("Chưa cấu hình GitHub token — vào Settings nhập trước", "error")
+            self._log("WARN", "Cloud auto: chưa có GitHub token (Settings → GitHub Actions)")
+            return
+        wf = f"attendance-{mode}.yml"
+        label = "AUTO CHECK-IN" if mode == "checkin" else "AUTO CHECK-OUT"
+        self._log("INFO", f"☁ {label}: gửi lệnh lên GitHub Actions ({repo})…")
+
+        def run():
+            try:
+                before = core.gh_latest_run(token, repo, wf)
+                before_id = (before or {}).get("id")
+                core.gh_dispatch(token, repo, wf, "main")
+                self.toast.emit(f"Đã gửi lệnh {label} lên cloud (GitHub)", "info")
+                # chờ run mới xuất hiện
+                new_run = None
+                for _ in range(24):
+                    time.sleep(4)
+                    latest = core.gh_latest_run(token, repo, wf)
+                    if latest and latest.get("id") != before_id:
+                        new_run = latest
+                        break
+                if not new_run:
+                    self._log("WARN", f"☁ {label}: đã dispatch nhưng chưa thấy run mới (mở trang Actions để xem)")
+                    self.toast.emit("Đã dispatch — chưa thấy run mới, mở Actions để xem", "warn")
+                    return
+                rid = new_run["id"]
+                url = new_run.get("html_url", "")
+                self._log("INFO", f"☁ {label}: run #{rid} đang chạy trên GitHub…")
+                # chờ run xong
+                for _ in range(60):
+                    r = core.gh_run(token, repo, rid)
+                    st = r.get("status")
+                    if st == "completed":
+                        concl = r.get("conclusion")
+                        if concl == "success":
+                            self._log("SUCCESS", f"☁ {label} xong trên cloud ✓ {url}")
+                            self.toast.emit(f"{label} xong trên cloud ✓", "success")
+                        else:
+                            self._log("ERROR", f"☁ {label} thất bại trên cloud ({concl}) {url}")
+                            self.toast.emit(f"{label} lỗi trên cloud ({concl})", "error")
+                        self._emit_stats()
+                        self._emit_accounts()
+                        return
+                    time.sleep(5)
+                self._log("WARN", f"☁ {label}: run #{rid} chưa xong sau chờ — mở {url}")
+                self.toast.emit("Run cloud vẫn đang chạy — mở Actions để xem", "warn")
+            except Exception as e:
+                self._log("ERROR", f"☁ {label}: {e}")
+                self.toast.emit(str(e), "error")
+
         self._pool.submit(run)
 
     # ─────────────────── settings ───────────────────
