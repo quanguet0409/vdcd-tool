@@ -44,6 +44,17 @@ python vdcd_tool.py checkin
 python vdcd_tool.py checkout
 ```
 
+## 🗺 Chọn vị trí trên bản đồ
+
+Trong panel **GPS LOCATION** → bấm **🗺 Chọn trên bản đồ**:
+
+- Cửa sổ bản đồ mở ra (OpenStreetMap tiles — không cần API key), center sẵn ở cơ sở đang chọn
+- **Click vào điểm muốn chấm công** → marker đỏ hiện ra, tọa độ hiện ngay bên dưới (đồng thời copy vào clipboard)
+- Bấm **✓ Lưu vị trí này** → tọa độ ghi vào `config.json` (`custom_lat`, `custom_lon`), xuất hiện trong dropdown GPS với tên **"Vị trí tùy chọn (bản đồ)"** và được áp cho toàn bộ tài khoản
+- CLI dùng được vị trí này: `accounts.json` để `"office": 2`
+
+> Lưu ý: hệ thống chỉ validate GPS theo vùng hợp lệ của công ty — chọn điểm lệch quá xa khu vực cho phép sẽ bị từ chối khi check-in.
+
 ## Batch — nhiều tài khoản (GUI + CLI)
 
 Điền `accounts.json` (tool tự tạo file mẫu khi chạy lần đầu):

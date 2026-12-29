@@ -42,6 +42,7 @@ OFFICES = [
     ("Cơ sở Nguyễn Lương Bằng", 21.013375010153734, 105.82786421140521),
     ("Cienco 8", 21.012997952854295, 105.82793706672553),
 ]
+CUSTOM_OFFICE_NAME = "Vị trí tùy chọn (bản đồ)"
 
 
 # ─────────────────────────── CONFIG ───────────────────────────
@@ -59,6 +60,16 @@ def load_config():
 def save_config(cfg):
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)
+
+
+def get_offices():
+    """OFFICES + vị trí tùy chọn đã lưu từ bản đồ (custom_lat/custom_lon trong config)."""
+    cfg = load_config()
+    offs = list(OFFICES)
+    lat, lon = cfg.get("custom_lat"), cfg.get("custom_lon")
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        offs.append((CUSTOM_OFFICE_NAME, float(lat), float(lon)))
+    return offs
 
 
 # ─────────────────────────── HTTP ───────────────────────────
@@ -294,6 +305,7 @@ def run_gui():
     F_MONO = ("Consolas", 9)
 
     cfg = load_config()
+    offices = get_offices()   # mutable: 2 cơ sở + vị trí tùy chọn (nếu đã lưu)
 
     root = tk.Tk()
     root.title("MyVDCD — Auto Attendance System")
@@ -522,8 +534,8 @@ def run_gui():
         e = entry(r, width=20); e.insert(0, email)
         e.configure({"disabledforeground": SUB})
         p = entry(r, show="•", width=16); p.insert(0, password)
-        ov = tk.StringVar(value=OFFICES[office][0])
-        ocb = ttk.Combobox(r, textvariable=ov, values=[o[0] for o in OFFICES],
+        ov = tk.StringVar(value=offices[office][0])
+        ocb = ttk.Combobox(r, textvariable=ov, values=[o[0] for o in offices],
                            state="readonly", width=15, font=F_S)
         ocb.configure(cursor="hand2")
         ph = entry(r, width=16)
@@ -532,7 +544,7 @@ def run_gui():
         dot_cv = tk.Canvas(r, width=9, height=9, bg=SURF2, highlightthickness=0)
         vdot = dot_cv.create_oval(1, 1, 8, 8, fill="#3A4459", outline="")
         state = {"email": e, "pass": p, "office": ov, "photo": ph,
-                 "dot": dot_cv, "vid": vdot, "verified": False}
+                 "dot": dot_cv, "vid": vdot, "verified": False, "office_cb": ocb}
 
         def eye_toggle():
             eye["on"] = not eye["on"]
@@ -595,7 +607,7 @@ def run_gui():
                 continue
             accounts.append({
                 "email": email, "password": pwd,
-                "office": [o[0] for o in OFFICES].index(row["office"].get()),
+                "office": [o[0] for o in offices].index(row["office"].get()),
                 "photoDir": row["photo"].get().strip(),
             })
         if bad:
@@ -677,8 +689,8 @@ def run_gui():
     gps_row = tk.Frame(gps_card, bg=SURF)
     gps_row.pack(fill="x", pady=4)
     tk.Label(gps_row, text="📍", font=("Segoe UI", 11), bg=SURF, fg=ACCENT).pack(side="left", padx=(0, 6))
-    gps_var = tk.StringVar(value=OFFICES[0][0])
-    gps_cb = ttk.Combobox(gps_row, textvariable=gps_var, values=[o[0] for o in OFFICES],
+    gps_var = tk.StringVar(value=offices[0][0])
+    gps_cb = ttk.Combobox(gps_row, textvariable=gps_var, values=[o[0] for o in offices],
                           state="readonly", font=F_N)
     gps_cb.pack(side="left", fill="x", expand=True)
     gps_status = tk.Label(gps_row, text="", font=F_S, bg=SURF, fg=SUB)
@@ -686,14 +698,108 @@ def run_gui():
 
     def on_gps_change():
         name = gps_var.get()
-        idx = [o[0] for o in OFFICES].index(name)
+        idx = [o[0] for o in offices].index(name)
         for row in acc_rows:
             row["office"].set(name)
-        lat, lon = OFFICES[idx][1:]
+        lat, lon = offices[idx][1:]
         gps_status.configure(text=f"✓ {lat:.6f}, {lon:.6f}", fg=GREEN)
         say(f"GPS áp dụng cho tất cả: {name} ({lat:.6f}, {lon:.6f})", "INFO")
     gps_cb.bind("<<ComboboxSelected>>", lambda ev: on_gps_change())
-    gps_status.configure(text=f"✓ {OFFICES[0][1]:.6f}, {OFFICES[0][2]:.6f}", fg=GREEN)
+    gps_status.configure(text=f"✓ {offices[0][1]:.6f}, {offices[0][2]:.6f}", fg=GREEN)
+
+    # ── Google-map picker: click trên bản đồ -> đọc tọa độ -> lưu làm vị trí tùy chọn ──
+    map_state = {"win": None}
+
+    def open_map_dialog():
+        if map_state["win"] is not None and map_state["win"].winfo_exists():
+            map_state["win"].lift()
+            map_state["win"].focus_force()
+            return
+        try:
+            from tkintermapview import TkinterMapView
+        except Exception as ex:
+            messagebox.showerror("Thiếu thư viện bản đồ",
+                                 "Chưa cài tkintermapview/Pillow:\n" + str(ex))
+            return
+        cur = next((o for o in offices if o[0] == gps_var.get()), offices[0])
+        win = tk.Toplevel(root)
+        map_state["win"] = win
+        win.title("Chọn vị trí trên bản đồ — MyVDCD")
+        win.geometry("780x620")
+        win.configure(bg=BG)
+        win.transient(root)
+
+        tk.Label(win, text="🗺  CHỌN VỊ TRÍ TRÊN BẢN ĐỒ", font=F_H, bg=BG, fg=ACCENT).pack(anchor="w", padx=14, pady=(12, 0))
+        tk.Label(win, text="Click vào điểm muốn chấm công — tọa độ sẽ hiện bên dưới, bấm Lưu để dùng cho check-in",
+                 font=F_S, bg=BG, fg=SUB).pack(anchor="w", padx=14, pady=(0, 6))
+
+        mv = TkinterMapView(win, width=750, height=430, corner_radius=0)
+        mv.pack(padx=14, pady=2)
+        mv.set_position(cur[1], cur[2], zoom=16)
+        picked = {"lat": cur[1], "lon": cur[2], "marker": None}
+
+        def set_marker(lat, lon, text):
+            if picked["marker"] is not None:
+                try:
+                    picked["marker"].delete()
+                except Exception:
+                    pass
+            picked["marker"] = mv.set_marker(lat, lon, text=text)
+
+        set_marker(cur[1], cur[2], cur[0])
+
+        bottom = tk.Frame(win, bg=BG)
+        bottom.pack(fill="x", padx=14, pady=8)
+        coord_lbl = tk.Label(bottom, text=f"📍 {cur[1]:.6f}, {cur[2]:.6f}",
+                             font=("Consolas", 12, "bold"), bg=BG, fg=FG)
+        coord_lbl.pack(side="left")
+
+        def on_map_click(coords):
+            try:
+                lat, lon = float(coords[0]), float(coords[1])
+            except Exception:
+                lat, lon = float(coords[1]), float(coords[0])
+            picked["lat"], picked["lon"] = lat, lon
+            set_marker(lat, lon, "Vị trí đã chọn")
+            coord_lbl.configure(text=f"📍 {lat:.6f}, {lon:.6f}")
+            win.clipboard_clear()
+            win.clipboard_append(f"{lat:.6f},{lon:.6f}")
+
+        mv.add_left_click_map_command(on_map_click)
+
+        def save_loc():
+            lat, lon = picked["lat"], picked["lon"]
+            cfg["custom_lat"], cfg["custom_lon"] = lat, lon
+            save_config(cfg)
+            if len(offices) > 2:
+                offices[2] = (CUSTOM_OFFICE_NAME, lat, lon)
+            else:
+                offices.append((CUSTOM_OFFICE_NAME, lat, lon))
+            names = [o[0] for o in offices]
+            gps_cb.configure(values=names)
+            for row in acc_rows:
+                row.get("office_cb") and row["office_cb"].configure(values=names)
+                row["office"].set(CUSTOM_OFFICE_NAME)
+            gps_var.set(CUSTOM_OFFICE_NAME)
+            on_gps_change()
+            say(f"Đã lưu vị trí bản đồ: {lat:.6f}, {lon:.6f}", "SUCCESS")
+            toast(f"Đã lưu vị trí: {lat:.6f}, {lon:.6f}")
+            win.destroy()
+
+        def reset_cur():
+            lat, lon = cur[1], cur[2]
+            picked["lat"], picked["lon"] = lat, lon
+            set_marker(lat, lon, cur[0])
+            coord_lbl.configure(text=f"📍 {lat:.6f}, {lon:.6f}")
+
+        button(bottom, "✓ Lưu vị trí này", GREEN, save_loc,
+               font=("Segoe UI", 10, "bold"), padx=14, pady=6).pack(side="right")
+        button(bottom, "⟲ Về vị trí cũ", "#253048", reset_cur, fg=FG, font=F_S,
+               padx=10, pady=6).pack(side="right", padx=8)
+        win.protocol("WM_DELETE_WINDOW", win.destroy)
+
+    button(gps_row, "🗺  Chọn trên bản đồ", "#253048", open_map_dialog, fg=ACCENT,
+           font=F_S, padx=10, pady=4).pack(side="right", padx=(6, 0))
 
     # ─────────────── ACTIONS (CHECK-IN / CHECK-OUT) ───────────────
     act_card = section(body, "ATTENDANCE", "check-in / check-out cho toàn bộ tài khoản")
@@ -716,7 +822,7 @@ def run_gui():
 
         def run():
             from concurrent.futures import ThreadPoolExecutor
-            lat, lon = next(o for o in OFFICES if o[0] == gps_var.get())[1:]
+            lat, lon = next(o for o in offices if o[0] == gps_var.get())[1:]
             results = {"ok": 0, "fail": 0}
 
             def one(acc):
@@ -799,7 +905,7 @@ def run_gui():
             def one(acc):
                 try:
                     if mode == "checkin":
-                        lat, lon = OFFICES[acc.get("office", 0)][1:]
+                        lat, lon = get_offices()[acc.get("office", 0)][1:]
                         photo = pick_photo(acc["email"], acc.get("photoDir") or acc.get("photo") or "")
                         do_checkin(acc["email"], acc["password"], lat, lon, photo)
                         return acc["email"], True, f"✔ (ảnh: {os.path.basename(photo)})"
@@ -849,7 +955,7 @@ def main():
         return
     cmd = sys.argv[1]
     cfg = load_config()
-    lat, lon = OFFICES[cfg.get("office", 0)][1:]
+    lat, lon = get_offices()[cfg.get("office", 0)][1:]
     t0 = time.time()
     try:
         if cmd == "checkin":
@@ -867,6 +973,15 @@ def main():
         elif cmd == "batch-status":
             for email, msg in do_batch("status"):
                 print(f"[{email}]\n{msg}")
+        elif cmd == "selftest-map":
+            # kiem tra bundle map widget (dung cho exe)
+            import tkinter as _tk
+            _r = _tk.Tk(); _r.withdraw()
+            from tkintermapview import TkinterMapView
+            _mv = TkinterMapView(_r, width=300, height=200)
+            _r.update_idletasks()
+            _r.destroy()
+            print("map widget OK")
         elif cmd == "accounts":
             print("Tài khoản trong", ACCOUNTS_FILE)
             for i, a in enumerate(load_accounts(), 1):
