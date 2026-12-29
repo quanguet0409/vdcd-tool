@@ -13,3 +13,11 @@ __pycache__/
 build/
 dist/
 *.spec
+
+# MyVDCD 2.0 (PySide6)
+MyVDCD/data/
+MyVDCD/shots/
+MyVDCD/build/
+MyVDCD/dist/
+MyVDCD/*.spec
+MyVDCD/run.log

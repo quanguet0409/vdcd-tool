@@ -1,0 +1,147 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "../styles"
+import "../components"
+
+Flickable {
+    id: page
+    contentWidth: width
+    contentHeight: col.implicitHeight + 30
+    clip: true
+    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+    property var settings: bridge.settings
+    property var offices: bridge.offices
+    property real fontScale: settings.fontScale || 1.0
+    property bool animations: settings.animations !== undefined ? settings.animations : true
+    property string latText: ""
+    property string lonText: ""
+
+    Connections {
+        target: bridge
+        function onSettingsChanged() { page.settings = bridge.settings; page.fontScale = bridge.settings.fontScale; page.animations = bridge.settings.animations }
+        function onOfficesChanged() { page.offices = bridge.offices }
+    }
+    function save() {
+        bridge.saveSettings({ "fontScale": page.fontScale, "animations": page.animations })
+    }
+
+    ColumnLayout {
+        id: col
+        width: page.width
+        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+        anchors.margins: 22
+        spacing: 14
+
+        Text { text: "Settings"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold }
+
+        // Appearance
+        Rectangle {
+            Layout.fillWidth: true
+            radius: 14; color: Theme.surf; border.color: Theme.border; border.width: 1
+            implicitHeight: appear.implicitHeight + 28
+            ColumnLayout {
+                id: appear
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 10
+                Text { text: "APPEARANCE"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                RowLayout {
+                    spacing: 12
+                    Text { text: "Cỡ chữ"; color: Theme.txt2; font.pixelSize: Theme.fs(12); font.family: "Segoe UI"; Layout.preferredWidth: 120 }
+                    Slider {
+                        id: scaleSlider
+                        Layout.preferredWidth: 320
+                        from: 0.8; to: 1.4; stepSize: 0.05
+                        value: page.fontScale
+                        onValueChanged: { page.fontScale = value; Theme.scale = value }
+                    }
+                    Text { text: Math.round(page.fontScale * 100) + "%"; color: Theme.txt; font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(12) }
+                }
+                RowLayout {
+                    spacing: 12
+                    Text { text: "Animations"; color: Theme.txt2; font.pixelSize: Theme.fs(12); font.family: "Segoe UI"; Layout.preferredWidth: 120 }
+                    Switch { checked: page.animations; onCheckedChanged: page.animations = checked }
+                    Text { text: "Hiệu ứng chuyển động (hover, toast, progress)"; color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI" }
+                }
+                RowLayout {
+                    spacing: 12
+                    Text { text: "Dark theme"; color: Theme.txt2; font.pixelSize: Theme.fs(12); font.family: "Segoe UI"; Layout.preferredWidth: 120 }
+                    Text { text: "Premium Dark (mặc định)"; color: Theme.txt; font.pixelSize: Theme.fs(12); font.family: "Segoe UI" }
+                }
+                RowLayout {
+                    Item { Layout.fillWidth: true }
+                    AppButton { text: "Lưu thay đổi"; color: Theme.primary; onClicked: page.save() }
+                }
+            }
+        }
+
+        // GPS configuration
+        Rectangle {
+            Layout.fillWidth: true
+            radius: 14; color: Theme.surf; border.color: Theme.border; border.width: 1
+            implicitHeight: gpsCol.implicitHeight + 28
+            ColumnLayout {
+                id: gpsCol
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 10
+                Text { text: "GPS CONFIGURATION"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                Repeater {
+                    model: page.offices
+                    delegate: RowLayout {
+                        required property var modelData
+                        required property int index
+                        spacing: 12
+                        Rectangle { width: 6; height: 6; radius: 3; color: Theme.primary }
+                        Text { text: modelData.name; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(12); Layout.preferredWidth: 250 }
+                        Text { text: modelData.lat.toFixed(6) + ", " + modelData.lon.toFixed(6); color: Theme.txt2; font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(11) }
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                Text { text: "Thêm vị trí tùy chọn (lat, lon) — dùng cho check-in khi văn phòng thay đổi:"; color: Theme.txt2; font.pixelSize: Theme.fs(12); font.family: "Segoe UI" }
+                RowLayout {
+                    spacing: 10
+                    Field { id: latField; label: "Latitude"; placeholder: "21.013375"; Layout.preferredWidth: 200; implicitHeight: 56; onTextChanged: page.latText = text }
+                    Field { id: lonField; label: "Longitude"; placeholder: "105.827864"; Layout.preferredWidth: 200; implicitHeight: 56; onTextChanged: page.lonText = text }
+                    AppButton {
+                        text: "Lưu vị trí tùy chọn"; color: Theme.primary
+                        onClicked: {
+                            var la = parseFloat(page.latText), lo = parseFloat(page.lonText)
+                            if (isNaN(la) || isNaN(lo)) { bridge.toast.emit("Nhập lat/lon hợp lệ", "error"); return }
+                            bridge.saveCustomLocation(la, lo)
+                        }
+                    }
+                    AppButton {
+                        text: "Mở bản đồ"; ghost: true
+                        onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/#map=16/21.0133/105.8278")
+                    }
+                }
+            }
+        }
+
+        // Application info
+        Rectangle {
+            Layout.fillWidth: true
+            radius: 14; color: Theme.surf; border.color: Theme.border; border.width: 1
+            implicitHeight: infoCol.implicitHeight + 28
+            ColumnLayout {
+                id: infoCol
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 8
+                Text { text: "APPLICATION INFORMATION"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                GridLayout {
+                    columns: 2; columnSpacing: 16; rowSpacing: 4
+                    Text { text: "Phiên bản"; color: Theme.txt2; font.pixelSize: Theme.fs(12); font.family: "Segoe UI" }
+                    Text { text: "MyVDCD 2.0.0 — PySide6 + Qt Quick"; color: Theme.txt; font.pixelSize: Theme.fs(12); font.family: "Cascadia Mono" }
+                    Text { text: "Thư mục dữ liệu"; color: Theme.txt2; font.pixelSize: Theme.fs(12); font.family: "Segoe UI" }
+                    Text { text: page.settings.dataDir || ""; color: Theme.txt; font.pixelSize: Theme.fs(12); font.family: "Cascadia Mono" }
+                    Text { text: "Auto scheduler"; color: Theme.txt2; font.pixelSize: Theme.fs(12); font.family: "Segoe UI" }
+                    Text { text: "Chạy khi app mở · kiểm tra mỗi 30s · theo khung giờ từng tài khoản"; color: Theme.txt; font.pixelSize: Theme.fs(12); font.family: "Segoe UI" }
+                }
+            }
+        }
+    }
+}

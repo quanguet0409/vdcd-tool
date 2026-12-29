@@ -1,0 +1,530 @@
+# -*- coding: utf-8 -*-
+"""Qt bridge: exposes backend to QML via Properties / Slots / Signals.
+All network work runs in background threads — the UI thread never blocks."""
+
+import os
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+from PySide6.QtCore import QObject, QTimer, Property, Signal, Slot
+
+from backend import core
+
+MAX_LOGS = 2000
+IC = {"INFO": "INFO", "SUCCESS": "SUCCESS", "WARN": "WARN", "ERROR": "ERROR"}
+
+
+class AppBridge(QObject):
+    accountsChanged = Signal()
+    officesChanged = Signal()
+    statsChanged = Signal()
+    logLine = Signal(str, str)          # level, message
+    logsCleared = Signal()
+    logsChanged = Signal()
+    toast = Signal(str, str)            # message, kind: success|error|warn|info
+    busyChanged = Signal()
+    batchProgress = Signal(int, int, int, int, str)   # done,total,ok,fail,current
+    batchRow = Signal(str, str, str, int)             # email, status, result, ms
+    batchDone = Signal(str, int, int)                 # mode, ok, fail
+    onlineChanged = Signal()
+    settingsChanged = Signal()
+    accountVerified = Signal(str, bool, str)          # email, ok, text
+    autoTick = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._accounts = core.load_accounts()
+        self._offices = core.get_offices()
+        self._cfg = core.load_config()
+        self._status = {}       # email -> status dict from today_status
+        self._failed = set()    # emails whose last operation failed
+        self._busy = False
+        self._online = False
+        self._pool = ThreadPoolExecutor(max_workers=10)
+        self._lock = __import__("threading").Lock()
+        self._logs = []
+        self._batch_running = False
+
+        # auto scheduler: check every 30s
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._auto_tick)
+        self._timer.start(30_000)
+        QTimer.singleShot(800, self._auto_tick)
+        QTimer.singleShot(400, self._check_online)
+        self._online_timer = QTimer(self)
+        self._online_timer.timeout.connect(self._check_online)
+        self._online_timer.start(30_000)
+
+    # ─────────────────── helpers ───────────────────
+
+    def _log(self, level, msg):
+        self._logs.append((level, msg, datetime.now().strftime("%H:%M:%S")))
+        if len(self._logs) > MAX_LOGS:
+            self._logs = self._logs[-MAX_LOGS:]
+        self.logLine.emit(level, msg)
+        self.logsChanged.emit()
+
+    def _logs_list(self):
+        return [{"level": l, "msg": m, "time": t} for l, m, t in self._logs]
+
+    logs = Property("QVariantList", _logs_list, notify=logsChanged)
+
+    def _emit_accounts(self):
+        self.accountsChanged.emit()
+
+    def _emit_stats(self):
+        self.statsChanged.emit()
+
+    def _set_busy(self, b):
+        if self._busy != b:
+            self._busy = b
+            self.busyChanged.emit()
+
+    def _emit_offices(self):
+        self.officesChanged.emit()
+
+    # ─────────────────── properties ───────────────────
+
+    def _accounts_list(self):
+        out = []
+        for i, acc in enumerate(self._accounts):
+            st = self._status.get(acc["email"]) or {}
+            out.append({
+                "index": i,
+                "email": acc.get("email", ""),
+                "password": acc.get("password", ""),
+                "office": acc.get("office", 0),
+                "photoDir": acc.get("photoDir", ""),
+                "checkinFrom": acc.get("checkinFrom", ""),
+                "checkinTo": acc.get("checkinTo", ""),
+                "checkoutFrom": acc.get("checkoutFrom", ""),
+                "checkoutTo": acc.get("checkoutTo", ""),
+                "auto": bool(acc.get("auto")),
+                "photoCount": len(core.list_photos(acc.get("photoDir", ""))),
+                "photos": core.list_photos(acc.get("photoDir", ""))[:6],
+                "statusOk": (acc["email"] not in self._failed) and bool(st),
+                "checkedIn": bool(st.get("checkedIn")),
+                "checkedOut": bool(st.get("checkedOut")),
+                "statusText": st.get("text", "Chưa kiểm tra"),
+            })
+        return out
+
+    accounts = Property("QVariantList", _accounts_list, notify=accountsChanged)
+
+    def _offices_list(self):
+        return [{"name": o[0], "lat": o[1], "lon": o[2]} for o in self._offices]
+
+    offices = Property("QVariantList", _offices_list, notify=officesChanged)
+
+    def _stats_dict(self):
+        in_ = sum(1 for s in self._status.values() if s.get("checkedIn"))
+        out_ = sum(1 for s in self._status.values() if s.get("checkedOut"))
+        return {"total": len(self._accounts), "checkedIn": in_,
+                "checkedOut": out_, "failed": len(self._failed)}
+
+    stats = Property("QVariantMap", _stats_dict, notify=statsChanged)
+
+    def _settings_dict(self):
+        return {"fontScale": float(self._cfg.get("fontScale", 1.0) or 1.0),
+                "animations": bool(self._cfg.get("animations", True)),
+                "customLat": self._cfg.get("custom_lat"),
+                "customLon": self._cfg.get("custom_lon"),
+                "dataDir": core.DATA_DIR}
+
+    settings = Property("QVariantMap", _settings_dict, notify=settingsChanged)
+
+    @Property(bool, notify=busyChanged)
+    def busy(self):
+        return self._busy
+
+    @Property(bool, notify=onlineChanged)
+    def online(self):
+        return self._online
+
+    # ─────────────────── online check ───────────────────
+
+    def _check_online(self):
+        def run():
+            try:
+                core.http("/authentication/jwt/info", method="POST", body={})
+                ok = True
+            except RuntimeError:
+                ok = True   # 401 = server alive
+            except Exception:
+                ok = False
+            self._online = ok
+            self.onlineChanged.emit()
+        self._pool.submit(run)
+
+    # ─────────────────── verify / status ───────────────────
+
+    @Slot()
+    def refreshStatus(self):
+        accounts = list(self._accounts)
+        if not accounts:
+            self.toast.emit("Chưa có tài khoản nào", "warn")
+            return
+        if self._busy:
+            return
+        self._set_busy(True)
+        self._log("INFO", f"Kiểm tra {len(accounts)} tài khoản…")
+
+        def one(acc):
+            email = acc["email"]
+            try:
+                st = core.today_status(email, acc["password"])
+                return email, st, True, ""
+            except Exception as e:
+                return email, None, False, str(e)
+
+        def run():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(8, len(accounts))) as ex:
+                results = list(ex.map(one, accounts))
+            for email, st, ok, err in results:
+                if ok:
+                    self._status[email] = st
+                    self._failed.discard(email)
+                    self.accountVerified.emit(email, True, st["text"])
+                    self._log("SUCCESS", f"[{email}] {st['text']}")
+                else:
+                    self._failed.add(email)
+                    self._status[email] = {"text": "Lỗi: " + err}
+                    self.accountVerified.emit(email, False, "Lỗi: " + err)
+                    self._log("ERROR", f"[{email}] {err}")
+            self._emit_stats()
+            self._emit_accounts()
+            self._set_busy(False)
+            okc = sum(1 for e, s, ok, _ in results if ok)
+            self.toast.emit(f"Kiểm tra xong — {okc}/{len(results)} OK",
+                            "success" if okc == len(results) else "warn")
+        self._pool.submit(run)
+
+    # ─────────────────── batch actions ───────────────────
+
+    @Slot(str)
+    def runBatch(self, mode):
+        """mode: checkin | checkout | status. Runs for all accounts, parallel (8)."""
+        if self._busy:
+            return
+        accounts = list(self._accounts)
+        if not accounts:
+            self.toast.emit("Chưa có tài khoản nào", "warn")
+            return
+        self._set_busy(True)
+        self._batch_running = True
+        offices = core.get_offices()
+        self._log("INFO", f"Batch {mode.upper()} — {len(accounts)} tài khoản…")
+        self.batchProgress.emit(0, len(accounts), 0, 0, "")
+        okc = failc = 0
+
+        def one(acc):
+            t0 = time.time()
+            try:
+                if mode == "checkin":
+                    ok, already, msg, photo = core.checkin_account(acc, offices)
+                    if ok:
+                        text = ("Đã chấm công hôm nay" if already else "Check-in OK")
+                        text += f" · ảnh {photo}"
+                        if not already:
+                            st = core.today_status(acc["email"], acc["password"])
+                            self._status[acc["email"]] = st
+                            self._failed.discard(acc["email"])
+                        return acc["email"], True, text, int((time.time() - t0) * 1000)
+                elif mode == "checkout":
+                    ok, already, msg = core.checkout_account(acc)
+                    if ok:
+                        self._status.setdefault(acc["email"], {})["checkedOut"] = True
+                        self._status[acc["email"]]["text"] = "Đã check-out"
+                        self._failed.discard(acc["email"])
+                        return acc["email"], True, "Check-out OK", int((time.time() - t0) * 1000)
+                    return acc["email"], False, msg, int((time.time() - t0) * 1000)
+                else:  # status
+                    st = core.today_status(acc["email"], acc["password"])
+                    self._status[acc["email"]] = st
+                    self._failed.discard(acc["email"])
+                    return acc["email"], True, st["text"], int((time.time() - t0) * 1000)
+                return acc["email"], False, msg, int((time.time() - t0) * 1000)
+            except Exception as e:
+                self._failed.add(acc["email"])
+                self._status[acc["email"]] = {"text": "Lỗi: " + str(e)}
+                return acc["email"], False, str(e), int((time.time() - t0) * 1000)
+
+        def run():
+            from concurrent.futures import ThreadPoolExecutor
+            done = 0
+            with ThreadPoolExecutor(max_workers=min(8, len(accounts))) as ex:
+                for email, ok, msg, ms in ex.map(one, accounts):
+                    done += 1
+                    if ok:
+                        okc += 1
+                        self._log("SUCCESS", f"[{email}] {msg}")
+                        self.batchRow.emit(email, "success", msg, ms)
+                    else:
+                        failc += 1
+                        self._log("ERROR", f"[{email}] {msg}")
+                        self.batchRow.emit(email, "failed", msg, ms)
+                    self.batchProgress.emit(done, len(accounts), okc, failc, email)
+            self._emit_stats()
+            self._emit_accounts()
+            self._set_busy(False)
+            self._batch_running = False
+            self.toast.emit(f"Batch {mode}: {okc} OK / {failc} lỗi",
+                            "success" if failc == 0 else "error")
+            self.batchDone.emit(mode, okc, failc)
+            if mode == "checkin" and okc:
+                pass
+        self._pool.submit(run)
+
+    # ─────────────────── account CRUD ───────────────────
+
+    @Slot(int, "QVariantMap")
+    def saveAccount(self, index, data):
+        email = (data.get("email") or "").strip()
+        pwd = data.get("password") or ""
+        if not email or not pwd:
+            self.toast.emit("Email và mật khẩu là bắt buộc", "error")
+            return
+        acc = {
+            "email": email, "password": pwd,
+            "office": int(data.get("office", 0) or 0),
+            "photoDir": data.get("photoDir", ""),
+            "checkinFrom": data.get("checkinFrom", "") or "07:30",
+            "checkinTo": data.get("checkinTo", "") or "08:30",
+            "checkoutFrom": data.get("checkoutFrom", "") or "17:00",
+            "checkoutTo": data.get("checkoutTo", "") or "18:00",
+            "auto": bool(data.get("auto", False)),
+        }
+        if index < 0 or index >= len(self._accounts):
+            # duplicate email check (same email can only exist once in accounts.json)
+            if any(a["email"] == email for a in self._accounts):
+                self.toast.emit("Email đã tồn tại trong danh sách", "error")
+                return
+            self._accounts.append(acc)
+            self._log("INFO", f"Đã thêm tài khoản {email}")
+            self.toast.emit(f"Đã thêm {email}", "success")
+        else:
+            self._accounts[index] = acc
+            self._log("INFO", f"Đã cập nhật tài khoản {email}")
+            self.toast.emit(f"Đã lưu {email}", "success")
+        core.save_accounts(self._accounts)
+        self._emit_accounts()
+        self._emit_stats()
+
+    @Slot(int)
+    def removeAccount(self, index):
+        if 0 <= index < len(self._accounts):
+            email = self._accounts[index]["email"]
+            self._accounts.pop(index)
+            self._status.pop(email, None)
+            self._failed.discard(email)
+            core.save_accounts(self._accounts)
+            self._log("WARN", f"Đã xoá tài khoản {email}")
+            self.toast.emit(f"Đã xoá {email}", "info")
+            self._emit_accounts()
+            self._emit_stats()
+
+    @Slot(int)
+    def testAccount(self, index):
+        """Login + đọc trạng thái 1 tài khoản (nút Test Account)."""
+        if not (0 <= index < len(self._accounts)):
+            return
+        acc = self._accounts[index]
+        email = acc["email"]
+        self._log("INFO", f"Test tài khoản {email}…")
+
+        def run():
+            try:
+                st = core.today_status(email, acc["password"])
+                self._status[email] = st
+                self._failed.discard(email)
+                self.accountVerified.emit(email, True, st["text"])
+                self._log("SUCCESS", f"[{email}] {st['text']}")
+                self.toast.emit(f"{email}: OK", "success")
+            except Exception as e:
+                self._failed.add(email)
+                self._status[email] = {"text": "Lỗi: " + str(e)}
+                self.accountVerified.emit(email, False, "Lỗi: " + str(e))
+                self._log("ERROR", f"[{email}] {e}")
+                self.toast.emit(f"{email}: {e}", "error")
+            self._emit_status_only()
+        self._pool.submit(run)
+
+    def _emit_status_only(self):
+        self._emit_stats()
+        self._emit_accounts()
+
+    @Slot(int, int)
+    def setAccountOffice(self, index, office):
+        if 0 <= index < len(self._accounts) and 0 <= office < len(self._offices):
+            self._accounts[index]["office"] = office
+            core.save_accounts(self._accounts)
+            self._log("INFO", f"{self._accounts[index]['email']}: GPS → {self._offices[office][0]}")
+            self._emit_accounts()
+
+    @Slot(int, str)
+    def setAccountPhoto(self, index, photo_dir):
+        if 0 <= index < len(self._accounts):
+            self._accounts[index]["photoDir"] = photo_dir
+            core.save_accounts(self._accounts)
+            n = len(core.list_photos(photo_dir))
+            self._log("INFO", f"{self._accounts[index]['email']}: ảnh → {photo_dir} ({n} ảnh)")
+            self._emit_accounts()
+
+    @Slot(int, str)
+    def runAccount(self, index, mode):
+        """checkin | checkout | status cho 1 tài khoản (Attendance Center)."""
+        if self._busy or not (0 <= index < len(self._accounts)):
+            return
+        acc = self._accounts[index]
+        accounts = [acc]
+        self._set_busy(True)
+        offices = core.get_offices()
+        self._log("INFO", f"{mode.upper()} [{acc['email']}]…")
+
+        def run():
+            t0 = time.time()
+            try:
+                if mode == "checkin":
+                    ok, already, msg, photo = core.checkin_account(acc, offices)
+                    if ok:
+                        st = core.today_status(acc["email"], acc["password"])
+                        self._status[acc["email"]] = st
+                        self._failed.discard(acc["email"])
+                        text = ("Đã chấm công hôm nay" if already else "Check-in OK") + f" · ảnh {photo}"
+                        self._log("SUCCESS", f"[{acc['email']}] {text}")
+                        self.toast.emit(text, "success" if not already else "info")
+                    else:
+                        self._failed.add(acc["email"])
+                        self._log("ERROR", f"[{acc['email']}] {msg}")
+                        self.toast.emit(msg, "error")
+                elif mode == "checkout":
+                    ok, already, msg = core.checkout_account(acc)
+                    if ok:
+                        st = core.today_status(acc["email"], acc["password"])
+                        self._status[acc["email"]] = st
+                        self._failed.discard(acc["email"])
+                        self._log("SUCCESS", f"[{acc['email']}] Check-out OK")
+                        self.toast.emit("Check-out OK", "success")
+                    else:
+                        self._failed.add(acc["email"])
+                        self._log("ERROR", f"[{acc['email']}] {msg}")
+                        self.toast.emit(msg, "error")
+                else:
+                    st = core.today_status(acc["email"], acc["password"])
+                    self._status[acc["email"]] = st
+                    self._failed.discard(acc["email"])
+                    self._log("SUCCESS", f"[{acc['email']}] {st['text']}")
+                    self.toast.emit(st["text"], "info")
+            except Exception as e:
+                self._failed.add(acc["email"])
+                self._log("ERROR", f"[{acc['email']}] {e}")
+                self.toast.emit(str(e), "error")
+            self._emit_stats()
+            self._emit_accounts()
+            self._set_busy(False)
+        self._pool.submit(run)
+
+    # ─────────────────── settings ───────────────────
+
+    @Slot("QVariantMap")
+    def saveSettings(self, data):
+        if "fontScale" in data:
+            try:
+                self._cfg["fontScale"] = max(0.8, min(1.4, float(data["fontScale"])))
+            except Exception:
+                pass
+        if "animations" in data:
+            self._cfg["animations"] = bool(data["animations"])
+        core.save_config(self._cfg)
+        self.settingsChanged.emit()
+        self._log("INFO", "Đã lưu settings")
+        self.toast.emit("Đã lưu cài đặt", "success")
+
+    @Slot(float, float)
+    def saveCustomLocation(self, lat, lon):
+        self._cfg["custom_lat"], self._cfg["custom_lon"] = float(lat), float(lon)
+        core.save_config(self._cfg)
+        self._offices = core.get_offices()
+        self._emit_offices()
+        self._log("SUCCESS", f"Đã lưu vị trí tùy chọn: {lat:.6f}, {lon:.6f}")
+        self.toast.emit(f"Đã lưu vị trí {lat:.6f}, {lon:.6f}", "success")
+        self.settingsChanged.emit()
+
+    # ─────────────────── logs ───────────────────
+
+    @Slot()
+    def clearLogs(self):
+        self._logs = []
+        self.logsCleared.emit()
+        self.logsChanged.emit()
+
+    @Slot(result=str)
+    def exportLogs(self):
+        os.makedirs(core.DATA_DIR, exist_ok=True)
+        path = os.path.join(core.DATA_DIR,
+                            "logs-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".txt")
+        with open(path, "w", encoding="utf-8") as f:
+            for level, msg, ts in self._logs:
+                f.write(f"[{ts}] {level:<7} {msg}\n")
+        self.toast.emit("Đã export log: " + os.path.basename(path), "success")
+        return path
+
+    # ─────────────────── auto scheduler ───────────────────
+
+    def _auto_tick(self):
+        if self._batch_running:
+            return
+        try:
+            offices = core.get_offices()
+            due = []
+            for acc in self._accounts:
+                for kind in core.auto_pending(acc, offices):
+                    due.append((acc, kind))
+            if due:
+                self._run_auto(due, offices)
+            self.autoTick.emit()
+        except Exception:
+            self._log("ERROR", "auto tick: " + traceback.format_exc(limit=1))
+
+    def _run_auto(self, due, offices):
+        if self._busy:
+            return
+        self._set_busy(True)
+        hm = datetime.now().strftime("%H:%M")
+        self._log("INFO", f"AUTO {hm}: {len(due)} tác vụ đến giờ")
+
+        def run():
+            from concurrent.futures import ThreadPoolExecutor
+            def one(item):
+                acc, kind = item
+                try:
+                    if kind == "checkin":
+                        ok, already, msg, photo = core.checkin_account(acc, offices)
+                    else:
+                        ok, already, msg = core.checkout_account(acc)
+                        photo = ""
+                    if ok:
+                        core.mark_auto_done(acc["email"], kind)
+                        try:
+                            self._status[acc["email"]] = core.today_status(acc["email"], acc["password"])
+                        except Exception:
+                            pass
+                        self._failed.discard(acc["email"])
+                        return acc["email"], True, f"AUTO {kind} OK" + (f" · {photo}" if photo else ""), 0
+                    return acc["email"], False, msg, 0
+                except Exception as e:
+                    return acc["email"], False, str(e), 0
+
+            with ThreadPoolExecutor(max_workers=min(4, len(due))) as ex:
+                for email, ok, msg, ms in ex.map(one, due):
+                    self.batchRow.emit(email, "success" if ok else "failed", msg, ms)
+                    self._log("SUCCESS" if ok else "ERROR", f"[{email}] {msg}")
+            self._emit_stats()
+            self._emit_accounts()
+            self._set_busy(False)
+            okc = sum(1 for d in due if d)
+            self.toast.emit("Auto chạy xong", "success")
+        self._pool.submit(run)

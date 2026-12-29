@@ -1,0 +1,350 @@
+# -*- coding: utf-8 -*-
+"""MyVDCD backend core — API, accounts, attendance, batch.
+Ported 1:1 from vdcd_tool.py business logic (same endpoints, payloads, schema).
+Only additions: per-account auto time windows (checkinFrom/To, checkoutFrom/To, auto)
+which are optional extra keys in accounts.json (old schema still loads fine)."""
+
+import json
+import mimetypes
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from datetime import datetime, timedelta
+
+BASE = "https://hris.vdcd.vn/api/v1"
+
+if getattr(sys, "frozen", False):
+    APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(APP_DIR, "data")
+os.makedirs(DATA_DIR, exist_ok=True)
+CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+ACCOUNTS_FILE = os.path.join(DATA_DIR, "accounts.json")
+TOKENS_FILE = os.path.join(DATA_DIR, "tokens.json")
+STATE_FILE = os.path.join(DATA_DIR, "state.json")
+
+ATTENDANCE_TYPE_OFFICE = 1
+PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+CUSTOM_OFFICE_NAME = "Vị trí tùy chọn (bản đồ)"
+
+OFFICES = [
+    ("Cơ sở Nguyễn Lương Bằng", 21.013375010153734, 105.82786421140521),
+    ("Cienco 8", 21.012997952854295, 105.82793706672553),
+]
+
+DEFAULT_ACCOUNT = {
+    "email": "", "password": "", "office": 0, "photoDir": "",
+    "checkinFrom": "07:30", "checkinTo": "08:30",
+    "checkoutFrom": "17:00", "checkoutTo": "18:00", "auto": False,
+}
+
+
+# ───────────────────────── config / state ─────────────────────────
+
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json(path, obj):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+
+
+def load_config():
+    cfg = {"custom_lat": None, "custom_lon": None, "fontScale": 1.0, "animations": True}
+    cfg.update(load_json(CONFIG_FILE, {}))
+    return cfg
+
+
+def save_config(cfg):
+    save_json(CONFIG_FILE, cfg)
+
+
+def get_offices():
+    """OFFICES + custom map location if saved. Returns list of [name, lat, lon]."""
+    cfg = load_config()
+    offs = [list(o) for o in OFFICES]
+    lat, lon = cfg.get("custom_lat"), cfg.get("custom_lon")
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        offs.append([CUSTOM_OFFICE_NAME, float(lat), float(lon)])
+    return offs
+
+
+def load_accounts():
+    """Load accounts.json (schema preserved). Missing optional keys get defaults."""
+    raw = load_json(ACCOUNTS_FILE, None)
+    if raw is None:
+        # first run: migrate single-account config if present
+        cfg = load_config()
+        if cfg.get("email"):
+            raw = [{"email": cfg["email"], "password": cfg.get("password", ""),
+                    "office": cfg.get("office", 0), "photoDir": cfg.get("photo", "")}]
+        else:
+            raw = []
+    out = []
+    for a in raw:
+        acc = dict(DEFAULT_ACCOUNT)
+        acc.update(a)
+        out.append(acc)
+    return out
+
+
+def save_accounts(accounts):
+    save_json(ACCOUNTS_FILE, accounts)
+
+
+def account_public(acc):
+    return {k: acc.get(k) for k in ("email", "office", "photoDir",
+                                    "checkinFrom", "checkinTo",
+                                    "checkoutFrom", "checkoutTo", "auto")}
+
+
+# ───────────────────────── HTTP layer ─────────────────────────
+
+def http(path, method="GET", body=None, token=None, raw=None, content_type=None):
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = None
+    if raw is not None:
+        data = raw
+        if content_type:
+            headers["Content-Type"] = content_type
+    elif body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method == "POST":
+        data = b"{}"
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(BASE + path, method=method, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            text = r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        text = e.read().decode("utf-8", "ignore")
+        try:
+            payload = json.loads(text)
+        except ValueError:
+            payload = {"message": text[:300]}
+        raise RuntimeError(payload.get("message") or f"HTTP {e.code}") from None
+    return json.loads(text) if text else {}
+
+
+def api_login(email, password):
+    res = http("/authentication/jwt/login", method="POST", body={
+        "email": (email or "").lower(), "password": password, "rememberMe": True})
+    data = res.get("data") or {}
+    if not data.get("tokenString"):
+        raise RuntimeError(res.get("message") or "Đăng nhập thất bại")
+    cache = {"token": data["tokenString"], "userId": data["userId"],
+             "expiresAt": data.get("expiresAt")}
+    tokens = load_json(TOKENS_FILE, {})
+    tokens[(email or "").lower()] = cache
+    save_json(TOKENS_FILE, tokens)
+    return cache
+
+
+def get_token(email, password):
+    tokens = load_json(TOKENS_FILE, {})
+    cache = tokens.get((email or "").lower())
+    if cache:
+        try:
+            exp = datetime.fromisoformat(cache["expiresAt"])
+            if exp > datetime.now(exp.tzinfo) - timedelta(hours=1):
+                return cache
+        except Exception:
+            pass
+    return api_login(email, password)
+
+
+def upload_photo(token, photo):
+    if not photo or not os.path.exists(photo):
+        raise RuntimeError(f"Không tìm thấy ảnh: {photo}")
+    mime = mimetypes.guess_type(photo)[0] or "image/jpeg"
+    boundary = uuid.uuid4().hex
+    with open(photo, "rb") as f:
+        img = f.read()
+    raw = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+           f"filename=\"{os.path.basename(photo)}\"\r\nContent-Type: {mime}\r\n\r\n"
+           ).encode() + img + f"\r\n--{boundary}--\r\n".encode()
+    res = http("/upload/blob/attach", method="POST", raw=raw, token=token,
+               content_type="multipart/form-data; boundary=" + boundary)
+    att_id = (res.get("data") or {}).get("id")
+    if not att_id:
+        raise RuntimeError("Upload ảnh thất bại: " + str(res.get("message")))
+    return att_id
+
+
+# ───────────────────── photo shuffle ─────────────────────
+
+def pick_photo(email, photo_dir):
+    """Random photo in folder, not repeating the last one (1 photo -> that photo).
+    photo_dir may also be a direct file path."""
+    if photo_dir and os.path.isfile(photo_dir):
+        return photo_dir
+    if not photo_dir or not os.path.isdir(photo_dir):
+        raise RuntimeError(f"Không tìm thấy thư mục ảnh: {photo_dir}")
+    photos = [os.path.join(photo_dir, f) for f in sorted(os.listdir(photo_dir))
+              if f.lower().endswith(PHOTO_EXTS)]
+    if not photos:
+        raise RuntimeError(f"Thư mục không có ảnh nào: {photo_dir}")
+    if len(photos) == 1:
+        return photos[0]
+    import random
+    state = load_json(STATE_FILE, {})
+    last = (state.get("lastPhoto") or {}).get(email)
+    candidates = [p for p in photos if p != last] or photos
+    chosen = random.choice(candidates)
+    state.setdefault("lastPhoto", {})[email] = chosen
+    save_json(STATE_FILE, state)
+    return chosen
+
+
+def list_photos(photo_dir):
+    if photo_dir and os.path.isfile(photo_dir):
+        return [photo_dir]
+    if photo_dir and os.path.isdir(photo_dir):
+        return [os.path.join(photo_dir, f) for f in sorted(os.listdir(photo_dir))
+                if f.lower().endswith(PHOTO_EXTS)]
+    return []
+
+
+# ───────────────────── attendance ops ─────────────────────
+
+def today_status(email, password):
+    """Read today's attendance for the account (login + attendance-today)."""
+    cache = get_token(email, password)
+    res = http(f"/attendances/{cache['userId']}/attendance-today", token=cache["token"])
+    rows = res.get("data") or []
+    row = rows[0] if isinstance(rows, list) and rows else (rows if isinstance(rows, dict) else None)
+    out = {"checkedIn": False, "checkedOut": False, "checkinAt": None,
+           "checkoutAt": None, "isLate": False, "officeName": None, "text": "Chưa chấm công"}
+    if row:
+        out["checkedIn"] = bool(row.get("checkinAt"))
+        out["checkedOut"] = bool(row.get("checkoutAt"))
+        out["checkinAt"] = row.get("checkinAt")
+        out["checkoutAt"] = row.get("checkoutAt")
+        out["isLate"] = bool(row.get("isLate"))
+        out["officeName"] = row.get("officeName")
+        if out["checkedIn"] and out["checkedOut"]:
+            out["text"] = f"Đã check-in {out['checkinAt'][11:16]} · check-out {out['checkoutAt'][11:16]}"
+        elif out["checkedIn"]:
+            out["text"] = f"Đã check-in {out['checkinAt'][11:16]}" + (" (muộn)" if out["isLate"] else "")
+        elif out["checkedOut"]:
+            out["text"] = "Đã check-out"
+    return out
+
+
+def do_checkin(email, password, lat, lon, photo):
+    """Returns (ok, already, message). 'already' when server says đã chấm công."""
+    cache = get_token(email, password)
+    att_id = upload_photo(cache["token"], photo)
+    payload = {"attendanceType": ATTENDANCE_TYPE_OFFICE,
+               "location": {"latitude": lat, "longitude": lon, "radius": 10000},
+               "checkinImageAttachmentIds": [att_id]}
+    try:
+        res = http("/attendances/checkin", method="POST", body=payload, token=cache["token"])
+        return True, False, res.get("message") or "Check-in thành công"
+    except RuntimeError as e:
+        msg = str(e)
+        if "đã chấm công" in msg.lower():
+            return True, True, msg
+        return False, False, msg
+
+
+def do_checkout(email, password):
+    cache = get_token(email, password)
+    try:
+        res = http("/attendances/checkout", method="POST",
+                   body={"attendanceType": ATTENDANCE_TYPE_OFFICE}, token=cache["token"])
+        return True, False, res.get("message") or "Check-out thành công"
+    except RuntimeError as e:
+        return False, False, str(e)
+
+
+# ───────────────────── time windows / auto ─────────────────────
+
+def hm_to_min(s):
+    try:
+        h, m = str(s).strip().split(":")
+        return int(h) * 60 + int(m)
+    except Exception:
+        return None
+
+
+def in_window(now_hm, start_hm, end_hm):
+    """True if now within [start,end]; supports overnight window (start>end)."""
+    n, a, b = hm_to_min(now_hm), hm_to_min(start_hm), hm_to_min(end_hm)
+    if n is None or a is None or b is None:
+        return False
+    if a <= b:
+        return a <= n <= b
+    return n >= a or n <= b
+
+
+def auto_done_flags():
+    st = load_json(STATE_FILE, {})
+    return st.setdefault("autoDone", {})
+
+
+def mark_auto_done(email, kind):
+    st = load_json(STATE_FILE, {})
+    done = st.setdefault("autoDone", {})
+    day = datetime.now().strftime("%Y-%m-%d")
+    entry = done.get(email) or {}
+    if entry.get("date") != day:
+        entry = {"date": day}
+    entry[kind] = True
+    done[email] = entry
+    save_json(STATE_FILE, st)
+
+
+def auto_pending(acc, offices, now=None):
+    """Which auto actions are due for this account right now.
+    Returns list of 'checkin' / 'checkout'."""
+    if not acc.get("auto"):
+        return []
+    now = now or datetime.now()
+    hm = now.strftime("%H:%M")
+    day = now.strftime("%Y-%m-%d")
+    done = auto_done_flags().get(acc["email"]) or {}
+    if done.get("date") == day:
+        due = []
+        if in_window(hm, acc.get("checkinFrom"), acc.get("checkinTo")) and not done.get("checkin"):
+            due.append("checkin")
+        if in_window(hm, acc.get("checkoutFrom"), acc.get("checkoutTo")) and not done.get("checkout"):
+            due.append("checkout")
+        return due
+    due = []
+    if in_window(hm, acc.get("checkinFrom"), acc.get("checkinTo")):
+        due.append("checkin")
+    if in_window(hm, acc.get("checkoutFrom"), acc.get("checkoutTo")):
+        due.append("checkout")
+    return due
+
+
+def account_office(acc, offices):
+    idx = acc.get("office", 0)
+    if isinstance(idx, int) and 0 <= idx < len(offices):
+        return offices[idx]
+    return offices[0]
+
+
+def checkin_account(acc, offices):
+    """Full checkin for one account dict. Returns (ok, already, msg, photo_name)."""
+    office = account_office(acc, offices)
+    photo = pick_photo(acc["email"], acc.get("photoDir", ""))
+    ok, already, msg = do_checkin(acc["email"], acc["password"], office[1], office[2], photo)
+    return ok, already, msg, os.path.basename(photo)
+
+
+def checkout_account(acc):
+    return do_checkout(acc["email"], acc["password"])
