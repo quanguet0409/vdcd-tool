@@ -6,6 +6,7 @@ which are optional extra keys in accounts.json (old schema still loads fine)."""
 
 import json
 import mimetypes
+import ssl
 import os
 import sys
 import time
@@ -111,22 +112,41 @@ def account_public(acc):
 # ───────────────────────── HTTP layer ─────────────────────────
 
 _OPENER_CACHE = {}
+_SSL_CACHE = {}
 
 
-def _opener(proxy):
+def _ssl_ctx(tls12=False):
+    """SSL context; tls12=True giới hạn TLS 1.2 — tránh lỗi handshake timeout
+    với OpenSSL 3.x (ClientHello post-quantum bị một số nginx cũ drop)."""
+    key = bool(tls12)
+    if key not in _SSL_CACHE:
+        ctx = ssl.create_default_context()
+        if tls12:
+            ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        _SSL_CACHE[key] = ctx
+    return _SSL_CACHE[key]
+
+
+def _is_handshake_timeout(e):
+    s = str(e).lower()
+    return "handshake operation timed out" in s or "handshake timeout" in s
+
+
+def _opener(proxy, tls12=False):
     """Return an opener routing through proxy (http/https/socks). None = direct."""
     proxy = (proxy or "").strip()
     if not proxy:
         return None
-    if proxy in _OPENER_CACHE:
-        return _OPENER_CACHE[proxy]
     if proxy.lower().startswith("socks"):
         # socks cần requests + PySocks; xử lý ở nhánh riêng trong http()
-        _OPENER_CACHE[proxy] = None
         return None
+    key = (proxy, bool(tls12))
+    if key in _OPENER_CACHE:
+        return _OPENER_CACHE[key]
     handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-    op = urllib.request.build_opener(handler)
-    _OPENER_CACHE[proxy] = op
+    https = urllib.request.HTTPSHandler(context=_ssl_ctx(tls12))
+    op = urllib.request.build_opener(handler, https)
+    _OPENER_CACHE[key] = op
     return op
 
 
@@ -172,25 +192,36 @@ def http(path, method="GET", body=None, token=None, raw=None, content_type=None,
         return json.loads(text) if text else {}
 
     req = urllib.request.Request(BASE + path, method=method, data=data, headers=headers)
-    op = _opener(proxy)
-    try:
-        if op is not None:
-            with op.open(req, timeout=30) as r:
-                text = r.read().decode("utf-8", "ignore")
-        else:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                text = r.read().decode("utf-8", "ignore")
-    except urllib.error.HTTPError as e:
-        text = e.read().decode("utf-8", "ignore")
+    text = ""
+    last_err = None
+    for attempt, tls12 in enumerate((False, True)):
+        op = _opener(proxy, tls12=tls12)
         try:
-            payload = json.loads(text)
-        except ValueError:
-            payload = {"message": text[:300]}
-        raise RuntimeError(payload.get("message") or f"HTTP {e.code}") from None
-    except Exception as e:
-        if proxy:
-            raise RuntimeError(f"Không kết nối được proxy {proxy}: {e}") from None
-        raise
+            if op is not None:
+                with op.open(req, timeout=30) as r:
+                    text = r.read().decode("utf-8", "ignore")
+            else:
+                with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx(tls12)) as r:
+                    text = r.read().decode("utf-8", "ignore")
+            last_err = None
+            break
+        except urllib.error.HTTPError as e:
+            text = e.read().decode("utf-8", "ignore")
+            try:
+                payload = json.loads(text)
+            except ValueError:
+                payload = {"message": text[:300]}
+            raise RuntimeError(payload.get("message") or f"HTTP {e.code}") from None
+        except Exception as e:
+            last_err = e
+            # thử lại 1 lần với TLS 1.2 nếu handshake timeout
+            if attempt == 0 and _is_handshake_timeout(e):
+                continue
+            if proxy and "proxy" in str(e).lower() or "refused" in str(e).lower():
+                raise RuntimeError(f"Không kết nối được proxy {proxy}: {e}") from None
+            raise
+    if last_err is not None:
+        raise last_err
     return json.loads(text) if text else {}
 
 
