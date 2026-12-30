@@ -21,3 +21,5 @@ MyVDCD/build/
 MyVDCD/dist/
 MyVDCD/*.spec
 MyVDCD/run.log
+server/cloudflare-worker/.gh_token
+*.gh_token
