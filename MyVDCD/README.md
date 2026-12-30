@@ -68,3 +68,10 @@ pyinstaller --noconfirm --onefile --windowed --name MyVDCD-2 ^
 ## Bảo toàn backend
 
 API endpoints, payload check-in (`attendanceType`, `location{lat,lon,radius}`, `checkinImageAttachmentIds`), upload `/upload/blob/attach`, auth JWT, photo shuffle, batch (8 luồng) — giữ nguyên như bản v1.x (`vdcd_tool.py` ở thư mục gốc repo vẫn hoạt động song song).
+
+
+## Chấm công Online + trạng thái duyệt
+- Accounts → Edit → **Hình thức chấm công**: Văn phòng (attendanceType=1) hoặc **Online** (attendanceType=5) — cùng endpoint `/attendances/checkin`, online gửi thêm `tasks: []`
+- Sau khi chấm, Attendance page hiển thị **Duyệt:** lấy từ `explanation` của record (1 Chờ duyệt · 2 Đã duyệt · 3 Từ chối · 4 Cần bổ sung) kèm `processedByUserName` + ngày duyệt + lý do
+- Checkout dùng attendanceType của record hôm nay (fallback theo account)
+- Online sync lên cloud qua ☁ Đồng bộ tài khoản + ảnh (có `attendanceType` trong accounts JSON)

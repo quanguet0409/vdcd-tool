@@ -29,6 +29,33 @@ TOKENS_FILE = os.path.join(DATA_DIR, "tokens.json")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
 
 ATTENDANCE_TYPE_OFFICE = 1
+ATTENDANCE_TYPE_ONLINE = 5
+ATTENDANCE_TYPE_NAMES = {1: "Văn phòng", 5: "Online"}
+APPROVAL_LABELS = {1: "Chờ duyệt", 2: "Đã duyệt", 3: "Từ chối", 4: "Cần bổ sung"}
+
+
+def approval_info(exp):
+    """Trạng thái duyệt của record chấm công (từ explanation nếu có).
+    ExplanationStatusEnum: 1 Pending · 2 Approved · 3 Rejected · 4 NeedMoreInfo."""
+    if not exp:
+        return {"has": False, "status": None, "label": "Chưa có giải trình",
+                "by": None, "on": None, "reason": None, "text": "Chưa có giải trình"}
+    st = exp.get("status")
+    label = APPROVAL_LABELS.get(st, f"Mã {st}")
+    by = exp.get("processedByUserName")
+    on = exp.get("processedOnDate")
+    reason = exp.get("rejectReason") or exp.get("needMoreInfoReason") or None
+    text = label
+    if by:
+        text += f" — {by}"
+    if on and len(str(on)) >= 10:
+        text += f" ({str(on)[8:10]}/{str(on)[5:7]})"
+    if reason:
+        text += f" · {reason}"
+    return {"has": True, "status": st, "label": label, "by": by, "on": on,
+            "reason": reason, "text": text}
+
+
 PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 CUSTOM_OFFICE_NAME = "Vị trí tùy chọn (bản đồ)"
 
@@ -325,7 +352,10 @@ def today_status(email, password, proxy=None):
     rows = res.get("data") or []
     row = rows[0] if isinstance(rows, list) and rows else (rows if isinstance(rows, dict) else None)
     out = {"checkedIn": False, "checkedOut": False, "checkinAt": None,
-           "checkoutAt": None, "isLate": False, "officeName": None, "text": "Chưa chấm công"}
+           "checkoutAt": None, "isLate": False, "officeName": None,
+           "attendanceType": None, "typeName": None,
+           "approval": approval_info(None), "approvalText": "Chưa có giải trình",
+           "text": "Chưa chấm công"}
     if row:
         out["checkedIn"] = bool(row.get("checkinAt"))
         out["checkedOut"] = bool(row.get("checkoutAt"))
@@ -333,6 +363,11 @@ def today_status(email, password, proxy=None):
         out["checkoutAt"] = row.get("checkoutAt")
         out["isLate"] = bool(row.get("isLate"))
         out["officeName"] = row.get("officeName")
+        out["attendanceType"] = row.get("attendanceType")
+        out["typeName"] = ATTENDANCE_TYPE_NAMES.get(row.get("attendanceType"))
+        ap = approval_info(row.get("explanation"))
+        out["approval"] = ap
+        out["approvalText"] = ap["text"]
         if out["checkedIn"] and out["checkedOut"]:
             out["text"] = f"Đã check-in {out['checkinAt'][11:16]} · check-out {out['checkoutAt'][11:16]}"
         elif out["checkedIn"]:
@@ -342,13 +377,17 @@ def today_status(email, password, proxy=None):
     return out
 
 
-def do_checkin(email, password, lat, lon, photo, proxy=None):
-    """Returns (ok, already, message). 'already' when server says đã chấm công."""
+def do_checkin(email, password, lat, lon, photo, proxy=None, attendance_type=ATTENDANCE_TYPE_OFFICE):
+    """Returns (ok, already, message). 'already' when server says đã chấm công.
+    attendance_type: 1 = Văn phòng, 5 = Online (cùng endpoint /attendances/checkin)."""
+    attendance_type = int(attendance_type or ATTENDANCE_TYPE_OFFICE)
     cache = get_token(email, password, proxy=proxy)
     att_id = upload_photo(cache["token"], photo, proxy=proxy)
-    payload = {"attendanceType": ATTENDANCE_TYPE_OFFICE,
+    payload = {"attendanceType": attendance_type,
                "location": {"latitude": lat, "longitude": lon, "radius": 10000},
                "checkinImageAttachmentIds": [att_id]}
+    if attendance_type == ATTENDANCE_TYPE_ONLINE:
+        payload["tasks"] = []  # web gửi tasks (có thể rỗng) khi chấm công online
     try:
         res = http("/attendances/checkin", method="POST", body=payload, token=cache["token"], proxy=proxy)
         return True, False, res.get("message") or "Check-in thành công"
@@ -359,11 +398,12 @@ def do_checkin(email, password, lat, lon, photo, proxy=None):
         return False, False, msg
 
 
-def do_checkout(email, password, proxy=None):
+def do_checkout(email, password, proxy=None, attendance_type=ATTENDANCE_TYPE_OFFICE):
     cache = get_token(email, password, proxy=proxy)
     try:
         res = http("/attendances/checkout", method="POST",
-                   body={"attendanceType": ATTENDANCE_TYPE_OFFICE}, token=cache["token"], proxy=proxy)
+                   body={"attendanceType": int(attendance_type or ATTENDANCE_TYPE_OFFICE)},
+                   token=cache["token"], proxy=proxy)
         return True, False, res.get("message") or "Check-out thành công"
     except RuntimeError as e:
         msg = str(e)
@@ -483,12 +523,20 @@ def checkin_account(acc, offices):
     office = account_office(acc, offices)
     photo = pick_photo(acc["email"], acc.get("photoDir", ""))
     proxy = acc.get("proxy", "")
-    ok, already, msg = do_checkin(acc["email"], acc["password"], office[1], office[2], photo, proxy=proxy)
+    ok, already, msg = do_checkin(acc["email"], acc["password"], office[1], office[2], photo, proxy=proxy,
+                                  attendance_type=int(acc.get("attendanceType", ATTENDANCE_TYPE_OFFICE) or 1))
     return ok, already, msg, os.path.basename(photo)
 
 
 def checkout_account(acc):
-    return do_checkout(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
+    atype = int(acc.get("attendanceType", ATTENDANCE_TYPE_OFFICE) or 1)
+    try:
+        st = today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
+        if st.get("attendanceType"):
+            atype = int(st["attendanceType"])
+    except Exception:
+        pass
+    return do_checkout(acc["email"], acc["password"], proxy=acc.get("proxy", ""), attendance_type=atype)
 
 
 # ───────────────────── GitHub Actions (cloud auto, free) ─────────────────────

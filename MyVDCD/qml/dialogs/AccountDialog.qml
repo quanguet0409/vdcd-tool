@@ -10,8 +10,8 @@ Popup {
     modal: true
     dim: true
     padding: 0
-    width: 620
-    height: 800
+    width: 640
+    height: 860
     anchors.centerIn: Overlay.overlay
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 150 } }
@@ -30,6 +30,7 @@ Popup {
     property string coFrom: "18:00"
     property string coTo: "19:00"
     property bool fAuto: false
+    property int fType: 1
 
     function openFor(index, acc) {
         editIndex = index
@@ -45,10 +46,11 @@ Popup {
             fAuto = !!acc.auto
             fProxy = acc.proxy || ""
             fDays = acc.days || "1,2,3,4,5,6"
+            fType = acc.attendanceType === 5 ? 5 : 1
         } else {
             fEmail = ""; fPass = ""; fOffice = 0; fPhoto = ""
             ciFrom = "07:30"; ciTo = "07:59"; coFrom = "18:00"; coTo = "19:00"; fAuto = false
-            fProxy = ""; fDays = "1,2,3,4,5,6"
+            fProxy = ""; fDays = "1,2,3,4,5,6"; fType = 1
         }
         open()
     }
@@ -115,6 +117,37 @@ Popup {
                     }
                 }
             }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Text { text: "Hình thức chấm công"; color: Theme.txt2; font.family: "Segoe UI"; font.pixelSize: Theme.fs(12) }
+                Rectangle {
+                    Layout.fillWidth: true; height: 38; radius: 10; color: Theme.bg; border.color: Theme.border; border.width: 1
+                    ComboBox {
+                        id: typeBox
+                        anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
+                        model: ["Văn phòng (check-in tại văn phòng)", "Online (chấm công online — cần người duyệt)"]
+                        currentIndex: dlg.fType === 5 ? 1 : 0
+                        onActivated: function (i) { dlg.fType = (i === 1) ? 5 : 1 }
+                        background: null
+                        contentItem: Text { leftPadding: 8; text: typeBox.displayText; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                        delegate: ItemDelegate {
+                            width: typeBox.width - 12
+                            contentItem: Text { text: modelData; color: Theme.txt; font.pixelSize: Theme.fs(12); font.family: "Segoe UI" }
+                            background: Rectangle { color: highlighted ? Theme.elev : "transparent" }
+                        }
+                    }
+                }
+            }
+        }
+        Text {
+            visible: dlg.fType === 5
+            text: "Online: chấm công bằng attendanceType=5 (cùng endpoint /attendances/checkin). Sau khi chấm, trạng thái duyệt lấy từ giải trình của HR (Chờ duyệt / Đã duyệt — người duyệt / Từ chối / Cần bổ sung)."
+            color: Theme.warning; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
         }
         RowLayout {
             Layout.fillWidth: true
@@ -205,6 +238,7 @@ Popup {
                         "photoDir": dlg.fPhoto, "checkinFrom": dlg.ciFrom, "checkinTo": dlg.ciTo,
                         "checkoutFrom": dlg.coFrom, "checkoutTo": dlg.coTo, "days": dlg.fDays,
                         "auto": dlg.fAuto,
+                        "attendanceType": dlg.fType,
                         "proxy": dlg.fProxy
                     })
                     dlg.close()

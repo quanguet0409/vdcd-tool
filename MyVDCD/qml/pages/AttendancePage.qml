@@ -223,6 +223,28 @@ Item {
                             text: page.selected ? page.selected.email : "—"
                             color: Theme.txt2; font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(12)
                         }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            radius: 10; color: Theme.bg; border.color: Theme.border; border.width: 1
+                            implicitHeight: metaCol.implicitHeight + 16
+                            ColumnLayout {
+                                id: metaCol
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                anchors.margins: 8
+                                spacing: 3
+                                Text {
+                                    text: "Hình thức: " + (page.selected && page.selected.attendanceType === 5 ? "Online" : "Văn phòng")
+                                    color: page.selected && page.selected.attendanceType === 5 ? Theme.warning : Theme.txt
+                                    font.family: "Segoe UI"; font.pixelSize: Theme.fs(12)
+                                }
+                                Text {
+                                    text: "Duyệt: " + (page.selected ? (page.selected.approvalText || "Chưa có giải trình") : "—")
+                                    color: page.selected && page.selected.approvalHas ? Theme.success : Theme.txt2
+                                    font.family: "Segoe UI"; font.pixelSize: Theme.fs(12)
+                                    wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                }
+                            }
+                        }
                         Item { Layout.fillHeight: true }
 
                         AppButton {

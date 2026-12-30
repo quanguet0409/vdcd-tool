@@ -115,6 +115,10 @@ class AppBridge(QObject):
                 "checkedIn": bool(st.get("checkedIn")),
                 "checkedOut": bool(st.get("checkedOut")),
                 "statusText": st.get("text", "Chưa kiểm tra"),
+                "attendanceType": int(acc.get("attendanceType", 1) or 1),
+                "typeName": core.ATTENDANCE_TYPE_NAMES.get(int(acc.get("attendanceType", 1) or 1), "Văn phòng"),
+                "approvalHas": bool((st.get("approval") or {}).get("has")),
+                "approvalText": st.get("approvalText", ""),
             })
         return out
 
@@ -201,7 +205,9 @@ class AppBridge(QObject):
                     self._status[email] = st
                     self._failed.discard(email)
                     self.accountVerified.emit(email, True, st["text"])
-                    self._log("SUCCESS", f"[{email}] {st['text']}")
+                    ap = (st.get("approval") or {})
+                    apr = f" · Duyệt: {st.get('approvalText')}" if ap.get("has") else ""
+                    self._log("SUCCESS", f"[{email}] {st['text']}{apr}")
                 else:
                     self._failed.add(email)
                     self._status[email] = {"text": "Lỗi: " + err}
@@ -317,6 +323,7 @@ class AppBridge(QObject):
             "checkoutTo": data.get("checkoutTo", "") or "19:00",
             "days": (data.get("days") or "1,2,3,4,5,6").replace(" ", ""),
             "auto": bool(data.get("auto", False)),
+            "attendanceType": int(data.get("attendanceType", 1) or 1),
         }
         if index < 0 or index >= len(self._accounts):
             # duplicate email check (same email can only exist once in accounts.json)
@@ -617,6 +624,7 @@ class AppBridge(QObject):
                             "checkoutTo": a.get("checkoutTo", "19:00"),
                             "days": a.get("days", "1,2,3,4,5,6"),
                             "auto": bool(a.get("auto", False)), "proxy": a.get("proxy", ""),
+                            "attendanceType": int(a.get("attendanceType", 1) or 1),
                         })
                 self._put_gh_secret(token, "VDCD_ACCOUNTS_JSON",
                                      json.dumps(gh, ensure_ascii=False))
