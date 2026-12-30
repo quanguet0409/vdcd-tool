@@ -18,6 +18,10 @@ from bridge.app_bridge import AppBridge  # noqa: E402
 
 
 def main():
+    if "--selftest-nacl" in sys.argv:
+        from nacl import public  # noqa
+        print("nacl OK")
+        return
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QGuiApplication(sys.argv)

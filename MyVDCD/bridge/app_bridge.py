@@ -468,6 +468,70 @@ class AppBridge(QObject):
         except Exception:
             return ""
 
+    def _put_gh_secret(self, token, name, value):
+        """PUT GitHub Actions secret (sealed box — cần pynacl)."""
+        from nacl import public as _pub
+        import base64 as _b64
+        st, key = core.gh_request("GET", f"/repos/{self._cfg.get('ghRepo') or 'quanguet0409/vdcd-tool'}/actions/secrets/public-key", token)
+        sealed = _pub.SealedBox(_pub.PublicKey(_b64.b64decode(key["key"]))).encrypt(value.encode("utf-8"))
+        body = {"encrypted_value": _b64.b64encode(sealed).decode(), "key_id": key["key_id"]}
+        core.gh_request("PUT",
+                        f"/repos/{self._cfg.get('ghRepo') or 'quanguet0409/vdcd-tool'}/actions/secrets/{name}",
+                        token, body)
+
+    @Slot()
+    def syncCloudAccounts(self):
+        """Đẩy TOÀN BỘ tài khoản + ảnh lên GitHub secrets để cloud chạy batch nhiều nick:
+        VDCD_ACCOUNTS_JSON (mọi account) + VDCD_PHOTOS_ZIP_B64 (ảnh từng nick)."""
+        token = (self._cfg.get("ghToken") or "").strip()
+        if not token:
+            self.toast.emit("Chưa có GitHub token — Settings → GitHub Actions", "error")
+            return
+        accounts = list(self._accounts)
+        if not accounts:
+            self.toast.emit("Chưa có tài khoản nào", "warn")
+            return
+        self._log("INFO", f"☁ Đồng bộ {len(accounts)} tài khoản + ảnh lên cloud…")
+
+        def run():
+            import io, base64, zipfile
+            try:
+                gh = []
+                zbuf = io.BytesIO()
+                with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for a in accounts:
+                        email = a["email"]
+                        photos = core.list_photos(a.get("photoDir", ""))[:8]
+                        for ph in photos:
+                            try:
+                                zf.writestr(f"photos/{email}/{os.path.basename(ph)}",
+                                            open(ph, "rb").read())
+                            except Exception:
+                                pass
+                        gh.append({
+                            "email": email, "password": a.get("password", ""),
+                            "office": a.get("office", 0),
+                            "photoDir": f"MyVDCD/data/photos/{email}",
+                            "checkinFrom": a.get("checkinFrom", "07:30"),
+                            "checkinTo": a.get("checkinTo", "07:59"),
+                            "checkoutFrom": a.get("checkoutFrom", "18:00"),
+                            "checkoutTo": a.get("checkoutTo", "19:00"),
+                            "days": a.get("days", "1,2,3,4,5,6"),
+                            "auto": bool(a.get("auto", False)), "proxy": a.get("proxy", ""),
+                        })
+                self._put_gh_secret(token, "VDCD_ACCOUNTS_JSON",
+                                     json.dumps(gh, ensure_ascii=False))
+                self._put_gh_secret(token, "VDCD_PHOTOS_ZIP_B64",
+                                     base64.b64encode(zbuf.getvalue()).decode())
+                nphotos = sum(len(core.list_photos(a.get("photoDir", ""))) for a in accounts)
+                self._log("SUCCESS",
+                          f"☁ Đã đồng bộ {len(gh)} tài khoản + {nphotos} ảnh lên cloud ✓ (chạy batch được ngay)")
+                self.toast.emit(f"Đã đồng bộ {len(gh)} nick + {nphotos} ảnh lên cloud ✓", "success")
+            except Exception as e:
+                self._log("ERROR", f"☁ Đồng bộ tài khoản lên cloud lỗi: {e}")
+                self.toast.emit(f"Đồng bộ lỗi: {e}", "error")
+        self._pool.submit(run)
+
     @Slot()
     def syncScheduleToCloud(self):
         """Đẩy khung giờ/ngày auto của account đầu lên repo (schedule.json) cho lịch cloud dùng."""

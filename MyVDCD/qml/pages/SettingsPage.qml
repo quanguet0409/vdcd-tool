@@ -191,12 +191,21 @@ Flickable {
                     }
                     Item { Layout.fillWidth: true }
                     AppButton {
+                        text: "☁ Đồng bộ tài khoản + ảnh"; color: Theme.success; fontSize: 12
+                        onClicked: bridge.syncCloudAccounts()
+                    }
+                    AppButton {
                         text: "☁ Đẩy lịch auto lên cloud"; color: Theme.primary; fontSize: 12
                         onClicked: bridge.syncScheduleToCloud()
                     }
                 }
                 Text {
-                    text: "Đổi khung giờ/ngày trong Accounts → Edit (vd 07:30–07:59, 18:00–19:00, ngày 1,2,3,4,5,6) rồi bấm Đẩy lịch auto lên cloud để lịch GitHub chạy đúng khung mới. Sau đó bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT ở Overview để chạy ngay — máy nhà không cần treo, kết quả hiện progress + toast + Console."
+                    text: "Đổi khung giờ/ngày trong Accounts → Edit (vd 07:30–07:59, 18:00–19:00, ngày 1,2,3,4,5,6) rồi bấm Đẩy lịch auto lên cloud để lịch GitHub chạy đúng khung mới. Nhiều tài khoản: thêm nick + ảnh rồi bấm ☁ Đồng bộ tài khoản + ảnh — cloud sẽ BATCH mọi nick trong 1 lần bấm AUTO. Sau đó bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT ở Overview để chạy ngay — máy nhà không cần treo, kết quả hiện progress + toast + Console."
+                    color: Theme.border; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+
+                Text {
+                    text: "Hỏi đáp: hôm nay bấm rồi thì mai có phải bấm lại không? KHÔNG — lịch cloud tự chạy hằng ngày (T2–T7, 07:30–07:59 & 18:00–19:00); bấm chỉ để chạy ngay lập tức."
                     color: Theme.border; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
             }

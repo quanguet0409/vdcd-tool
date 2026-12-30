@@ -22,12 +22,18 @@ jobs:
         env:
           ACCOUNTS_JSON: ${{ secrets.VDCD_ACCOUNTS_JSON }}
           PHOTO_B64: ${{ secrets.VDCD_PHOTO_B64 }}
+          PHOTOS_ZIP_B64: ${{ secrets.VDCD_PHOTOS_ZIP_B64 }}
         run: |
           set -e
           mkdir -p MyVDCD/data
           printf '%s' "$ACCOUNTS_JSON" > MyVDCD/data/accounts.json
           if [ -n "$PHOTO_B64" ]; then
             echo "$PHOTO_B64" | base64 -d > MyVDCD/data/photo.jpg
+          fi
+          if [ -n "$PHOTOS_ZIP_B64" ]; then
+            echo "$PHOTOS_ZIP_B64" | base64 -d > /tmp/photos.zip
+            unzip -q -o /tmp/photos.zip -d MyVDCD/data
+            echo "photos:"; ls MyVDCD/data/photos | head -20
           fi
 
       - name: Run check-in
