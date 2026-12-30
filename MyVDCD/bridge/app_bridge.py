@@ -2,6 +2,7 @@
 """Qt bridge: exposes backend to QML via Properties / Slots / Signals.
 All network work runs in background threads — the UI thread never blocks."""
 
+import json
 import os
 import time
 import traceback
@@ -32,6 +33,7 @@ class AppBridge(QObject):
     settingsChanged = Signal()
     accountVerified = Signal(str, bool, str)          # email, ok, text
     autoTick = Signal()
+    cloudState = Signal(str, str)      # phase: dispatch|queued|running|success|failed|error|idle ; text
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -102,6 +104,7 @@ class AppBridge(QObject):
                 "checkinTo": acc.get("checkinTo", ""),
                 "checkoutFrom": acc.get("checkoutFrom", ""),
                 "checkoutTo": acc.get("checkoutTo", ""),
+                "days": acc.get("days", "1,2,3,4,5,6"),
                 "auto": bool(acc.get("auto")),
                 "photoCount": len(core.list_photos(acc.get("photoDir", ""))),
                 "photos": core.list_photos(acc.get("photoDir", ""))[:6],
@@ -134,7 +137,9 @@ class AppBridge(QObject):
                 "customLon": self._cfg.get("custom_lon"),
                 "dataDir": core.DATA_DIR,
                 "ghTokenSet": bool((self._cfg.get("ghToken") or "").strip()),
-                "ghRepo": self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"}
+                "ghRepo": self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool",
+                "nextAuto": self._next_auto_text(),
+                "cloudScheduleText": self._cloud_schedule_text()}
 
     settings = Property("QVariantMap", _settings_dict, notify=settingsChanged)
 
@@ -302,9 +307,10 @@ class AppBridge(QObject):
             "photoDir": data.get("photoDir", ""),
             "proxy": proxy,
             "checkinFrom": data.get("checkinFrom", "") or "07:30",
-            "checkinTo": data.get("checkinTo", "") or "08:30",
-            "checkoutFrom": data.get("checkoutFrom", "") or "17:00",
-            "checkoutTo": data.get("checkoutTo", "") or "18:00",
+            "checkinTo": data.get("checkinTo", "") or "07:59",
+            "checkoutFrom": data.get("checkoutFrom", "") or "18:00",
+            "checkoutTo": data.get("checkoutTo", "") or "19:00",
+            "days": (data.get("days") or "1,2,3,4,5,6").replace(" ", ""),
             "auto": bool(data.get("auto", False)),
         }
         if index < 0 or index >= len(self._accounts):
@@ -437,6 +443,75 @@ class AppBridge(QObject):
             self._set_busy(False)
         self._pool.submit(run)
 
+    def _next_auto_text(self):
+        """Mô tả lịch auto kế tiếp (theo account đầu tiên) — cho Dashboard/Settings."""
+        try:
+            if not self._accounts:
+                return "Chưa có tài khoản"
+            acc = self._accounts[0]
+            ci = core.next_window_time(acc, "checkin")
+            co = core.next_window_time(acc, "checkout")
+            fmt = lambda d: d.strftime("%d/%m %H:%M") if d else "—"
+            return f"Kế tiếp: check-in {fmt(ci)} · check-out {fmt(co)}"
+        except Exception:
+            return ""
+
+    def _cloud_schedule_text(self):
+        try:
+            if not self._accounts:
+                return "Chưa có tài khoản"
+            a = self._accounts[0]
+            mp = {"1": "T2", "2": "T3", "3": "T4", "4": "T5", "5": "T6", "6": "T7", "7": "CN"}
+            parts = [x.strip() for x in str(a.get("days") or "").split(",") if x.strip()]
+            dtxt = " ".join(mp.get(x, x) for x in parts) or "Mọi ngày"
+            return (f"{dtxt} · {a.get('checkinFrom')}–{a.get('checkinTo')} / {a.get('checkoutFrom')}–{a.get('checkoutTo')}")
+        except Exception:
+            return ""
+
+    @Slot()
+    def syncScheduleToCloud(self):
+        """Đẩy khung giờ/ngày auto của account đầu lên repo (schedule.json) cho lịch cloud dùng."""
+        token = (self._cfg.get("ghToken") or "").strip()
+        repo = self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"
+        if not token:
+            self.toast.emit("Chưa có GitHub token — Settings → GitHub Actions", "error")
+            return
+        if not self._accounts:
+            self.toast.emit("Chưa có tài khoản", "warn")
+            return
+        a = self._accounts[0]
+        sch = {"days": a.get("days") or "1,2,3,4,5,6",
+               "checkinFrom": a.get("checkinFrom") or "07:30",
+               "checkinTo": a.get("checkinTo") or "07:59",
+               "checkoutFrom": a.get("checkoutFrom") or "18:00",
+               "checkoutTo": a.get("checkoutTo") or "19:00"}
+        self._log("INFO", f"☁ Đẩy lịch lên cloud: {sch}")
+
+        def run():
+            import base64
+            try:
+                path = "schedule.json"
+                sha = None
+                try:
+                    st, cur = core.gh_request("GET", f"/repos/{repo}/contents/{path}?ref=main", token)
+                    sha = (cur or {}).get("sha")
+                except Exception:
+                    sha = None
+                content = json.dumps(sch, ensure_ascii=False, indent=1)
+                body = {"message": "schedule.json: cập nhật từ app",
+                        "content": base64.b64encode(content.encode("utf-8")).decode(),
+                        "branch": "main"}
+                if sha:
+                    body["sha"] = sha
+                core.gh_request("PUT", f"/repos/{repo}/contents/{path}", token, body)
+                self._log("SUCCESS", "☁ Đã đẩy lịch auto lên cloud (schedule.json) ✓")
+                self.toast.emit("Đã đẩy lịch auto lên cloud ✓", "success")
+                self.settingsChanged.emit()
+            except Exception as e:
+                self._log("ERROR", f"☁ Đẩy lịch lên cloud lỗi: {e}")
+                self.toast.emit(f"Đẩy lịch lỗi: {e}", "error")
+        self._pool.submit(run)
+
     # ─────────────────── GitHub Actions (cloud auto) ───────────────────
 
     @Slot(str, str)
@@ -462,8 +537,8 @@ class AppBridge(QObject):
 
     @Slot(str)
     def cloudAuto(self, mode):
-        """mode: checkin | checkout — bấm 1 nút là chạy AUTO trên GitHub Actions (server miễn phí).
-        Máy nhà chỉ gửi lệnh dispatch, không cần treo 24/7."""
+        """Mode: checkin | checkout — bấm 1 nút là chạy AUTO trên GitHub Actions (server miễn phí).
+        Phát cloudState(phase, text) để UI hiện progress; lỗi ghi rõ step bị fail."""
         if mode not in ("checkin", "checkout"):
             return
         token = (self._cfg.get("ghToken") or "").strip()
@@ -471,10 +546,12 @@ class AppBridge(QObject):
         if not token:
             self.toast.emit("Chưa cấu hình GitHub token — vào Settings nhập trước", "error")
             self._log("WARN", "Cloud auto: chưa có GitHub token (Settings → GitHub Actions)")
+            self.cloudState.emit("error", "Chưa có GitHub token — Settings → GitHub Actions")
             return
         wf = f"attendance-{mode}.yml"
         label = "AUTO CHECK-IN" if mode == "checkin" else "AUTO CHECK-OUT"
         self._log("INFO", f"☁ {label}: gửi lệnh lên GitHub Actions ({repo})…")
+        self.cloudState.emit("dispatch", f"☁ {label}: đang gửi lệnh lên cloud…")
 
         def run():
             try:
@@ -482,7 +559,7 @@ class AppBridge(QObject):
                 before_id = (before or {}).get("id")
                 core.gh_dispatch(token, repo, wf, "main")
                 self.toast.emit(f"Đã gửi lệnh {label} lên cloud (GitHub)", "info")
-                # chờ run mới xuất hiện
+                self.cloudState.emit("queued", f"☁ {label}: đã dispatch — chờ GitHub nhận job…")
                 new_run = None
                 for _ in range(24):
                     time.sleep(4)
@@ -493,11 +570,12 @@ class AppBridge(QObject):
                 if not new_run:
                     self._log("WARN", f"☁ {label}: đã dispatch nhưng chưa thấy run mới (mở trang Actions để xem)")
                     self.toast.emit("Đã dispatch — chưa thấy run mới, mở Actions để xem", "warn")
+                    self.cloudState.emit("error", f"☁ {label}: đã dispatch nhưng chưa thấy run mới — mở Actions")
                     return
                 rid = new_run["id"]
                 url = new_run.get("html_url", "")
                 self._log("INFO", f"☁ {label}: run #{rid} đang chạy trên GitHub…")
-                # chờ run xong
+                self.cloudState.emit("running", f"☁ {label}: run #{rid} đang chạy trên cloud…")
                 for _ in range(60):
                     r = core.gh_run(token, repo, rid)
                     st = r.get("status")
@@ -506,18 +584,34 @@ class AppBridge(QObject):
                         if concl == "success":
                             self._log("SUCCESS", f"☁ {label} xong trên cloud ✓ {url}")
                             self.toast.emit(f"{label} xong trên cloud ✓", "success")
+                            self.cloudState.emit("success", f"✓ {label} xong trên cloud · run #{rid}")
                         else:
-                            self._log("ERROR", f"☁ {label} thất bại trên cloud ({concl}) {url}")
-                            self.toast.emit(f"{label} lỗi trên cloud ({concl})", "error")
+                            # lấy step bị fail để "báo bug" rõ ràng
+                            steps = []
+                            try:
+                                for job in core.gh_run_jobs(token, repo, rid):
+                                    for stp in job.get("steps") or []:
+                                        if stp.get("conclusion") == "failure":
+                                            steps.append(stp.get("name", "?"))
+                            except Exception:
+                                pass
+                            detail = (" · step lỗi: " + ", ".join(steps)) if steps else ""
+                            self._log("ERROR", f"☁ {label} thất bại trên cloud ({concl}){detail} {url}")
+                            self.toast.emit(f"{label} lỗi trên cloud ({concl}){detail}", "error")
+                            self.cloudState.emit("failed",
+                                f"✘ {label} lỗi trên cloud ({concl}){detail} — xem {url}")
                         self._emit_stats()
                         self._emit_accounts()
+                        self.settingsChanged.emit()
                         return
                     time.sleep(5)
                 self._log("WARN", f"☁ {label}: run #{rid} chưa xong sau chờ — mở {url}")
                 self.toast.emit("Run cloud vẫn đang chạy — mở Actions để xem", "warn")
+                self.cloudState.emit("running", f"☁ {label}: run #{rid} vẫn đang chạy — mở Actions")
             except Exception as e:
                 self._log("ERROR", f"☁ {label}: {e}")
                 self.toast.emit(str(e), "error")
+                self.cloudState.emit("error", f"✘ {label}: {e}")
 
         self._pool.submit(run)
 

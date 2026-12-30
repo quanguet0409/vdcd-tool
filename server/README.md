@@ -69,8 +69,9 @@ Lưu ý GitHub Actions:
 Trong vận hành thực tế gặp: cron `30 10 * * 1-5` (17:30 VN) của của checkout chạy lúc **01:14 VN** (trễ 7h44), còn cron check-in 07:55 không chạy. Đây là hạn chế đã biết của `schedule` trên GitHub Actions (delay/drop khi tải cao, đặc biệt repo công khai).
 
 Cách giảm rủi ro (đã áp dụng trong repo):
-- Cron chạy **mỗi 15 phút** trong khoảng `07:00–08:45` (check-in) và `17:00–18:45` (check-out) VN, T2–T6
-- Lệnh có cờ `--window`: chỉ chấm khi đang trong khung giờ của account (`checkinFrom..checkinTo` / `checkoutFrom..checkoutTo`); ngoài khung → `SKIP` (exit 0), không gọi API
+- Cron chạy **mỗi 10 phút** trong `07:00–08:50` (check-in) và `17:00–19:50` (check-out) VN, **T2–T7**
+- Lệnh có cờ `--window`: đọc `schedule.json` (repo root) hoặc field account — chỉ chấm khi đúng **ngày** (`days`) + đúng **khung giờ**; ngoài khung → `SKIP` (exit 0), không gọi API
+- Mặc định: `days=1,2,3,4,5,6` · check-in `07:30–07:59` · check-out `18:00–19:00`; sửa trong app → Settings → ☁ Đẩy lịch auto lên cloud
 - Ghim **nhiều cơ hội** → chỉ cần 1 lần chạy trúng khung giờ là xong; các lần sau nhận "Đã chấm công hôm nay" = OK
 
 Muốn **đúng giờ tuyệt đối** thì dùng nguồn cron ngoài (miễn phí) gọi `workflow_dispatch`:

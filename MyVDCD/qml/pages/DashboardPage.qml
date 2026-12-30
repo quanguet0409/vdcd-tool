@@ -16,6 +16,9 @@ Flickable {
     property var accounts: bridge.accounts
     property var logs: bridge.logs
     property var settings: bridge.settings
+    property string cloudPhase: ""
+    property string cloudText: ""
+    property bool cloudActive: cloudPhase === "dispatch" || cloudPhase === "queued" || cloudPhase === "running"
 
     Connections {
         target: bridge
@@ -23,6 +26,7 @@ Flickable {
         function onAccountsChanged() { page.accounts = bridge.accounts }
         function onLogsChanged() { page.logs = bridge.logs }
         function onSettingsChanged() { page.settings = bridge.settings }
+        function onCloudState(phase, text) { page.cloudPhase = phase; page.cloudText = text }
     }
 
     ColumnLayout {
@@ -63,35 +67,70 @@ Flickable {
         Rectangle {
             Layout.fillWidth: true
             radius: 14; color: Theme.surf; border.color: Theme.border; border.width: 1
-            implicitHeight: cloudRow.implicitHeight + 26
-            RowLayout {
-                id: cloudRow
+            implicitHeight: cloudCol.implicitHeight + 26
+            ColumnLayout {
+                id: cloudCol
                 anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                 anchors.margins: 13
-                spacing: 12
-                ColumnLayout {
-                    spacing: 1
-                    Text { text: "CLOUD AUTO — GitHub Actions (server miễn phí, không cần bật máy 24/7)"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
-                    Text {
-                        text: page.settings.ghTokenSet
-                              ? ("Token ✓ · " + page.settings.ghRepo + " · bấm nút để chạy check-in/out trên cloud")
-                              : "Chưa cấu hình GitHub token — vào Settings → GitHub Actions để nhập token"
-                        color: page.settings.ghTokenSet ? Theme.txt2 : Theme.warning
-                        font.family: "Segoe UI"; font.pixelSize: Theme.fs(11)
+                spacing: 8
+
+                RowLayout {
+                    spacing: 12
+                    ColumnLayout {
+                        spacing: 1
+                        Text { text: "CLOUD AUTO — GitHub Actions (server miễn phí, không cần bật máy 24/7)"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                        Text {
+                            text: page.settings.ghTokenSet
+                                  ? ("Token ✓ · " + page.settings.ghRepo + " · " + (page.settings.nextAuto || ""))
+                                  : "Chưa cấu hình GitHub token — vào Settings → GitHub Actions để nhập token"
+                            color: page.settings.ghTokenSet ? Theme.txt2 : Theme.warning
+                            font.family: "Segoe UI"; font.pixelSize: Theme.fs(11)
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    AppButton {
+                        text: "☁ AUTO CHECK-IN"; color: Theme.success; fontSize: 13; implicitHeight: 44; implicitWidth: 190
+                        loading: page.cloudActive && page.cloudPhase !== "idle"
+                        onClicked: bridge.cloudAuto("checkin")
+                    }
+                    AppButton {
+                        text: "☁ AUTO CHECK-OUT"; color: Theme.danger; fontSize: 13; implicitHeight: 44; implicitWidth: 190
+                        loading: page.cloudActive && page.cloudPhase !== "idle"
+                        onClicked: bridge.cloudAuto("checkout")
+                    }
+                    AppButton {
+                        text: "Actions ↗"; ghost: true; fontSize: 12; implicitHeight: 44
+                        onClicked: Qt.openUrlExternally("https://github.com/" + page.settings.ghRepo + "/actions")
                     }
                 }
-                Item { Layout.fillWidth: true }
-                AppButton {
-                    text: "☁ AUTO CHECK-IN"; color: Theme.success; fontSize: 13; implicitHeight: 44; implicitWidth: 190
-                    onClicked: bridge.cloudAuto("checkin")
+
+                // progress track (chạy khi đang dispatch/queued/running)
+                Rectangle {
+                    id: cloudTrack
+                    visible: page.cloudActive
+                    Layout.fillWidth: true
+                    height: 5; radius: 3; color: Theme.bg
+                    clip: true
+                    Rectangle {
+                        width: 120; height: parent.height; radius: 3; color: Theme.primary
+                        NumberAnimation on x {
+                            from: -120; to: cloudTrack.width
+                            duration: 1100; loops: Animation.Infinite
+                            running: page.cloudActive
+                        }
+                    }
                 }
-                AppButton {
-                    text: "☁ AUTO CHECK-OUT"; color: Theme.danger; fontSize: 13; implicitHeight: 44; implicitWidth: 190
-                    onClicked: bridge.cloudAuto("checkout")
-                }
-                AppButton {
-                    text: "Actions ↗"; ghost: true; fontSize: 12; implicitHeight: 44
-                    onClicked: Qt.openUrlExternally("https://github.com/" + page.settings.ghRepo + "/actions")
+
+                // dòng trạng thái / lỗi
+                Text {
+                    visible: page.cloudText.length > 0
+                    Layout.fillWidth: true
+                    text: page.cloudText
+                    color: page.cloudPhase === "success" ? Theme.success
+                         : (page.cloudPhase === "failed" || page.cloudPhase === "error") ? Theme.danger
+                         : (page.cloudPhase === "running" || page.cloudPhase === "queued" || page.cloudPhase === "dispatch") ? Theme.infoLog
+                         : Theme.txt2
+                    font.family: "Segoe UI"; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap
                 }
             }
         }

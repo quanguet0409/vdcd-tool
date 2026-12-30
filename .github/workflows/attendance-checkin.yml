@@ -2,9 +2,9 @@ name: MyVDCD check-in
 
 on:
   schedule:
-    # 07:00–08:45 VN (UTC 00:00–01:45), T2-T6, thử mỗi 15 phút.
-    # GitHub schedule hay trễ -> chạy nhiều lần, job chỉ check-in khi đang trong khung giờ account.
-    - cron: "*/15 0-1 * * 1-5"
+    # VN 07:00–08:50 (UTC 00:00–01:50), T2-T7 (UTC 1-6), thử mỗi 10 phút.
+    # GitHub schedule hay trễ -> chạy nhiều lần; job chỉ check-in khi đang trong khung giờ + ngày của account (--window).
+    - cron: "*/10 0-1 * * 1-6"
   workflow_dispatch:
 
 jobs:

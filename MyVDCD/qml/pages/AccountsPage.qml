@@ -182,6 +182,7 @@ Item {
                         spacing: 0
                         Text { text: modelData.checkinFrom + "–" + modelData.checkinTo; color: Theme.success; font.pixelSize: Theme.fs(10); font.family: "Cascadia Mono" }
                         Text { text: modelData.checkoutFrom + "–" + modelData.checkoutTo; color: Theme.danger; font.pixelSize: Theme.fs(10); font.family: "Cascadia Mono" }
+                        Text { text: "T" + (modelData.days || "").replace(/,/g, ",T"); color: Theme.txt2; font.pixelSize: Theme.fs(9); font.family: "Segoe UI" }
                     }
                     Text {
                         visible: !modelData.auto

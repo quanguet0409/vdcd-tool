@@ -39,8 +39,10 @@ OFFICES = [
 
 DEFAULT_ACCOUNT = {
     "email": "", "password": "", "office": 0, "photoDir": "",
-    "checkinFrom": "07:30", "checkinTo": "08:30",
-    "checkoutFrom": "17:00", "checkoutTo": "18:00", "auto": False,
+    "checkinFrom": "07:30", "checkinTo": "07:59",
+    "checkoutFrom": "18:00", "checkoutTo": "19:00",
+    "days": "1,2,3,4,5,6",     # 1=T2 ... 7=CN (ISO weekday)
+    "auto": False,
     "proxy": "",
 }
 
@@ -381,6 +383,51 @@ def hm_to_min(s):
         return None
 
 
+def parse_days(days):
+    """'1,2,3,4,5,6' -> set {1..6}; rỗng = mọi ngày."""
+    out = set()
+    for part in str(days or "").replace(" ", "").split(","):
+        if part.isdigit():
+            n = int(part)
+            if 1 <= n <= 7:
+                out.add(n)
+    return out
+
+
+def day_ok(days, now=None):
+    now = now or datetime.now()
+    ds = parse_days(days)
+    return (not ds) or (now.isoweekday() in ds)
+
+
+def due_window(acc, mode, now=None):
+    """Account có đến giờ chấm không: đúng ngày trong tuần + đúng khung giờ."""
+    now = now or datetime.now()
+    if not day_ok(acc.get("days", "1,2,3,4,5,6"), now):
+        return False
+    frm, to = (("checkinFrom", "checkinTo") if mode == "checkin"
+               else ("checkoutFrom", "checkoutTo"))
+    return in_window(now.strftime("%H:%M"), acc.get(frm), acc.get(to))
+
+
+def next_window_time(acc, mode, now=None):
+    """Thời điểm bắt đầu khung auto kế tiếp (datetime) cho account/mode."""
+    now = now or datetime.now()
+    frm = acc.get("checkinFrom" if mode == "checkin" else "checkoutFrom") or "00:00"
+    m = hm_to_min(frm)
+    if m is None:
+        return None
+    for add_days in range(0, 9):
+        d = now + timedelta(days=add_days)
+        if not day_ok(acc.get("days", "1,2,3,4,5,6"), d):
+            continue
+        cand = d.replace(hour=m // 60, minute=m % 60, second=0, microsecond=0)
+        if cand <= now:
+            continue
+        return cand
+    return None
+
+
 def in_window(now_hm, start_hm, end_hm):
     """True if now within [start,end]; supports overnight window (start>end)."""
     n, a, b = hm_to_min(now_hm), hm_to_min(start_hm), hm_to_min(end_hm)
@@ -409,26 +456,18 @@ def mark_auto_done(email, kind):
 
 
 def auto_pending(acc, offices, now=None):
-    """Which auto actions are due for this account right now.
+    """Which auto actions are due for this account right now (day + window + not done today).
     Returns list of 'checkin' / 'checkout'."""
     if not acc.get("auto"):
         return []
     now = now or datetime.now()
-    hm = now.strftime("%H:%M")
     day = now.strftime("%Y-%m-%d")
     done = auto_done_flags().get(acc["email"]) or {}
-    if done.get("date") == day:
-        due = []
-        if in_window(hm, acc.get("checkinFrom"), acc.get("checkinTo")) and not done.get("checkin"):
-            due.append("checkin")
-        if in_window(hm, acc.get("checkoutFrom"), acc.get("checkoutTo")) and not done.get("checkout"):
-            due.append("checkout")
-        return due
+    done_today = (done.get("date") == day)
     due = []
-    if in_window(hm, acc.get("checkinFrom"), acc.get("checkinTo")):
-        due.append("checkin")
-    if in_window(hm, acc.get("checkoutFrom"), acc.get("checkoutTo")):
-        due.append("checkout")
+    for mode in ("checkin", "checkout"):
+        if due_window(acc, mode, now) and not (done_today and done.get(mode)):
+            due.append(mode)
     return due
 
 
@@ -501,3 +540,8 @@ def gh_latest_run(token, repo, workflow):
 def gh_run(token, repo, run_id):
     st, data = gh_request("GET", f"/repos/{repo}/actions/runs/{run_id}", token)
     return data
+
+
+def gh_run_jobs(token, repo, run_id):
+    st, data = gh_request("GET", f"/repos/{repo}/actions/runs/{run_id}/jobs", token)
+    return (data or {}).get("jobs") or []

@@ -181,8 +181,22 @@ Flickable {
                         onClicked: Qt.openUrlExternally("https://github.com/settings/tokens")
                     }
                 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                RowLayout {
+                    spacing: 10
+                    ColumnLayout {
+                        spacing: 1
+                        Text { text: "Lịch auto trên cloud (theo account đầu tiên):"; color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI" }
+                        Text { text: page.settings.cloudScheduleText || "—"; color: Theme.txt; font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(12) }
+                    }
+                    Item { Layout.fillWidth: true }
+                    AppButton {
+                        text: "☁ Đẩy lịch auto lên cloud"; color: Theme.primary; fontSize: 12
+                        onClicked: bridge.syncScheduleToCloud()
+                    }
+                }
                 Text {
-                    text: "Sau khi lưu: về Overview bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT — app gửi lệnh lên GitHub Actions, máy nhà không cần treo, kết quả sẽ hiện trong Activity Console + toast."
+                    text: "Đổi khung giờ/ngày trong Accounts → Edit (vd 07:30–07:59, 18:00–19:00, ngày 1,2,3,4,5,6) rồi bấm Đẩy lịch auto lên cloud để lịch GitHub chạy đúng khung mới. Sau đó bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT ở Overview để chạy ngay — máy nhà không cần treo, kết quả hiện progress + toast + Console."
                     color: Theme.border; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
             }

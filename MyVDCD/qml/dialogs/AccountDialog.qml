@@ -24,10 +24,11 @@ Popup {
     property int fOffice: 0
     property string fPhoto: ""
     property string fProxy: ""
+    property string fDays: "1,2,3,4,5,6"
     property string ciFrom: "07:30"
-    property string ciTo: "08:30"
-    property string coFrom: "17:00"
-    property string coTo: "18:00"
+    property string ciTo: "07:59"
+    property string coFrom: "18:00"
+    property string coTo: "19:00"
     property bool fAuto: false
 
     function openFor(index, acc) {
@@ -38,15 +39,16 @@ Popup {
             fOffice = acc.office || 0
             fPhoto = acc.photoDir || ""
             ciFrom = acc.checkinFrom || "07:30"
-            ciTo = acc.checkinTo || "08:30"
-            coFrom = acc.checkoutFrom || "17:00"
-            coTo = acc.checkoutTo || "18:00"
+            ciTo = acc.checkinTo || "07:59"
+            coFrom = acc.checkoutFrom || "18:00"
+            coTo = acc.checkoutTo || "19:00"
             fAuto = !!acc.auto
             fProxy = acc.proxy || ""
+            fDays = acc.days || "1,2,3,4,5,6"
         } else {
             fEmail = ""; fPass = ""; fOffice = 0; fPhoto = ""
-            ciFrom = "07:30"; ciTo = "08:30"; coFrom = "17:00"; coTo = "18:00"; fAuto = false
-            fProxy = ""
+            ciFrom = "07:30"; ciTo = "07:59"; coFrom = "18:00"; coTo = "19:00"; fAuto = false
+            fProxy = ""; fDays = "1,2,3,4,5,6"
         }
         open()
     }
@@ -159,6 +161,12 @@ Popup {
                     Switch { checked: dlg.fAuto; onCheckedChanged: dlg.fAuto = checked }
                     Text { text: "Auto check-in / check-out theo khung giờ"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
                     Item { Layout.fillWidth: true }
+                    Field {
+                        Layout.preferredWidth: 200; implicitHeight: 56
+                        label: "Ngày (1=T2 … 7=CN, * = mọi ngày)"
+                        placeholder: "1,2,3,4,5,6"; text: dlg.fDays
+                        onEdited: function (t) { dlg.fDays = t }
+                    }
                 }
                 RowLayout {
                     spacing: 8
@@ -195,7 +203,8 @@ Popup {
                     bridge.saveAccount(dlg.editIndex, {
                         "email": dlg.fEmail, "password": dlg.fPass, "office": dlg.fOffice,
                         "photoDir": dlg.fPhoto, "checkinFrom": dlg.ciFrom, "checkinTo": dlg.ciTo,
-                        "checkoutFrom": dlg.coFrom, "checkoutTo": dlg.coTo, "auto": dlg.fAuto,
+                        "checkoutFrom": dlg.coFrom, "checkoutTo": dlg.coTo, "days": dlg.fDays,
+                        "auto": dlg.fAuto,
                         "proxy": dlg.fProxy
                     })
                     dlg.close()

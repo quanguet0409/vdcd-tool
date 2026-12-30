@@ -2,8 +2,9 @@ name: MyVDCD check-out
 
 on:
   schedule:
-    # 17:00–18:45 VN (UTC 10:00–11:45), T2-T6, thử mỗi 15 phút.
-    - cron: "*/15 10-11 * * 1-5"
+    # VN 17:00–19:50 (UTC 10:00–12:50), T2-T7 (UTC 1-6), thử mỗi 10 phút.
+    # Gate --window sẽ chỉ checkout khi đang trong khung giờ + ngày của account.
+    - cron: "*/10 10-12 * * 1-6"
   workflow_dispatch:
 
 jobs:

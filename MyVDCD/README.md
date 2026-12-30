@@ -42,43 +42,16 @@ MyVDCD/
 
 ## Auto theo khung giờ từng tài khoản
 
-Trong **Accounts → Edit** (hoặc dialog Thêm tài khoản) có mục:
+Mặc định: **T2–T7**, check-in **07:30–07:59**, check-out **18:00–19:00** (chỉnh được từng nick trong Accounts → Edit):
 
-- Bật/tắt **Auto check-in / check-out theo khung giờ**
-- **Check-in từ** `HH:MM` **đến** `HH:MM` (vd 07:30 → 08:30)
-- **Check-out từ** `HH:MM` **đến** `HH:MM` (vd 17:00 → 18:00)
+- **Ngày**: `1,2,3,4,5,6` (1=T2 … 6=T7, 7=CN) — rỗng = mọi ngày
+- **Check-in từ → đến**, **Check-out từ → đến** (HH:MM, hỗ trợ khung qua đêm)
+- Bật/tắt **Auto**
 
-Khi app đang mở, scheduler kiểm tra mỗi 30 giây: tài khoản nào đang trong khung giờ và chưa chấm công hôm nay sẽ tự chấm **1 lần/ngày** (lưu cờ trong `state.json`). Khung giờ qua đêm (`22:00 → 06:00`) cũng hỗ trợ.
+Khi app mở, scheduler kiểm tra 30s/lần: tài khoản đúng ngày + đang trong khung + chưa chấm hôm nay → tự chấm 1 lần/ngày (cờ trong `state.json`).
 
-Các key này là **tuỳ chọn bổ sung** trong `accounts.json` — schema cũ (email/password/office/photoDir) vẫn load bình thường, tool CLI v1.x dùng chung file được.
-
-```json
-[
-  {
-    "email": "user@gmail.com", "password": "***",
-    "office": 0, "photoDir": "C:\\anh\\user1",
-    "checkinFrom": "07:30", "checkinTo": "08:30",
-    "checkoutFrom": "17:00", "checkoutTo": "18:00",
-    "auto": true
-  }
-]
-```
-
-## Proxy riêng cho từng nick (mỗi nick 1 IP)
-
-Trong **Accounts → Edit/Add** có ô **Proxy riêng cho nick này** — điền proxy dạng:
-
-```
-http://user:pass@ip:port
-https://user:pass@ip:port
-socks5://user:pass@ip:port      (cần pysocks — exe đã bundle sẵn)
-```
-
-- Toàn bộ request của nick đó (**login, upload ảnh, check-in, check-out, status, auto** đều đi qua proxy này) → server thấy IP của proxy, không thấy IP thật.
-- Để trống = dùng IP thật như cũ.
-- Nick hiện proxy sẽ thấy dòng `proxy http://...` nhỏ dưới email trong bảng Accounts.
-- Proxy chết/sai → lỗi báo rõ *"Không kết nối được proxy ..."* trong Console.
-- Muốn mỗi nick 1 IP: mua/rotate proxy (residential/datacenter) rồi gán 1 proxy vào từng nick trong accounts.json (`"proxy": "http://..."`).
+**Cloud (GitHub Actions)** — máy không cần bật: lịch đọc từ `schedule.json` ở repo root; trong app, sửa khung giờ/ngày của account → **Settings → GITHUB ACTIONS → ☁ Đẩy lịch auto lên cloud** (app ghi `schedule.json` qua GitHub API). Workflow chạy mỗi 10 phút trong dải rộng, `--window` chỉ chấm khi đúng ngày + đúng khung → nhiều cơ hội trúng giờ dù GitHub schedule có trễ.
+Nút **☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT** ở Overview: hiện **progress** (dispatch → queued → running → kết quả), lỗi báo rõ **step bị fail** + link run; nếu hôm nay đã chấm rồi vẫn chạy được bình thường (báo "đã chấm công hôm nay" = OK) và lịch ngày mai vẫn giữ nguyên — card hiện **"Kế tiếp: check-in … · check-out …"**.
 
 ## Xử lý "Bạn đã chấm công hôm nay"
 

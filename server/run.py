@@ -97,14 +97,27 @@ def main():
     if args.email:
         accounts = [a for a in accounts if a.get("email", "").lower() == args.email.lower()]
     if args.window:
-        hm = datetime.now().strftime("%H:%M")
-        frm, to = ("checkinFrom", "checkinTo") if args.mode == "checkin" else ("checkoutFrom", "checkoutTo")
-        due = [a for a in accounts if core.in_window(hm, a.get(frm), a.get(to))]
+        now = datetime.now()
+        hm = now.strftime("%H:%M")
+        wd = now.isoweekday()
+        # lịch cloud: đọc schedule.json ở repo root (nếu có) -> ghi đè khung giờ/ngày cho mọi account
+        sch_path = os.path.join(ROOT, "schedule.json")
+        if os.path.exists(sch_path):
+            try:
+                sch = json.load(open(sch_path, encoding="utf-8"))
+                for a in accounts:
+                    for k in ("days", "checkinFrom", "checkinTo", "checkoutFrom", "checkoutTo"):
+                        if sch.get(k):
+                            a[k] = sch[k]
+                log("INFO", f"schedule.json: days={sch.get('days')} ci={sch.get('checkinFrom')}-{sch.get('checkinTo')} co={sch.get('checkoutFrom')}-{sch.get('checkoutTo')}")
+            except Exception as e:
+                log("WARN", f"schedule.json lỗi: {e}")
+        due = [a for a in accounts if core.due_window(a, args.mode, now)]
         if not due:
-            log("INFO", f"SKIP — {hm} ngoài khung giờ {args.mode} của {len(accounts)} tài khoản")
+            log("INFO", f"SKIP — {hm} (thứ {wd}) ngoài khung giờ/{core.parse_days(accounts[0].get('days'))} của {len(accounts)} tài khoản")
             write_log()
             return 0
-        log("INFO", f"Trong khung giờ {hm}: {len(due)}/{len(accounts)} tài khoản")
+        log("INFO", f"Trong khung {hm} (thứ {wd}): {len(due)}/{len(accounts)} tài khoản")
         accounts = due
     if not accounts:
         log("WARN", "Không có tài khoản nào trong accounts.json")
