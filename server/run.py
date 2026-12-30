@@ -40,6 +40,24 @@ def log(level, msg):
     log_lines.append(line)
 
 
+TG_TOKEN = os.environ.get("VDCD_TG_TOKEN", "").strip()
+TG_CHAT = os.environ.get("VDCD_TG_CHAT", "").strip()
+
+
+def tg(text):
+    """Gửi Telegram nếu có cấu hình (env VDCD_TG_TOKEN / VDCD_TG_CHAT)."""
+    if not TG_TOKEN or not TG_CHAT:
+        return False
+    try:
+        ok = core.tg_send(TG_TOKEN, TG_CHAT, text)
+        if ok:
+            log("INFO", "Đã gửi Telegram")
+        return ok
+    except Exception as e:
+        log("WARN", f"Telegram lỗi: {e}")
+        return False
+
+
 def write_log():
     try:
         logs_dir = os.path.join(core.DATA_DIR, "logs")
@@ -84,14 +102,46 @@ def one_once(acc, mode, offices):
         return email, False, str(e), time.time() - t0
 
 
+def watch():
+    """Cảnh báo miss-window: chưa check-in/check-out sau khung giờ, và quên checkout hôm qua."""
+    accounts = core.load_accounts()
+    now = datetime.now()
+    hm = now.strftime("%H:%M")
+    warns = []
+    for acc in accounts:
+        email = acc.get("email", "")
+        try:
+            st = core.today_status(email, acc["password"], proxy=acc.get("proxy", ""))
+        except Exception as e:
+            warns.append(f"⚠ {email}: không đọc được trạng thái — {e}")
+            continue
+        if not st.get("checkedIn") and core.hm_to_min(hm) is not None and core.hm_to_min(hm) > (core.hm_to_min(acc.get("checkinTo")) or 0):
+            warns.append(f"⚠ {email}: CHƯA CHECK-IN hôm nay (khung {acc.get('checkinFrom')}–{acc.get('checkinTo')})")
+        if st.get("checkedIn") and not st.get("checkedOut") and core.hm_to_min(hm) is not None and core.hm_to_min(hm) > (core.hm_to_min(acc.get("checkoutTo")) or 0):
+            warns.append(f"⚠ {email}: CHƯA CHECK-OUT hôm nay (khung {acc.get('checkoutFrom')}–{acc.get('checkoutTo')})")
+        for d in core.yesterday_open_records(email, acc["password"], proxy=acc.get("proxy", "")):
+            warns.append(f"⚠ {email}: hôm qua ({d}) QUÊN CHECK-OUT — kiểm tra HRIS/giải trình")
+    if warns:
+        for w in warns:
+            log("WARN", w)
+        tg("⚠ MyVDCD cảnh báo " + now.strftime("%H:%M %d/%m") + "\n" + "\n".join(warns))
+    else:
+        log("INFO", f"WATCH {hm}: không có cảnh báo")
+    write_log()
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["checkin", "checkout", "status"])
+    ap.add_argument("mode", choices=["checkin", "checkout", "status", "watch"])
     ap.add_argument("--email", default="", help="chỉ chạy cho 1 email")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--window", action="store_true",
                     help="chỉ chạy account đang trong khung giờ check-in/check-out của nó (dùng cho cron nhiều lần)")
     args = ap.parse_args()
+
+    if args.mode == "watch":
+        return watch()
 
     accounts = core.load_accounts()
     if args.email:
@@ -136,6 +186,11 @@ def main():
                 failc += 1
                 log("ERROR", f"[{email}] {msg} ({dur:.1f}s)")
     log("INFO", f"DONE {args.mode}: {okc} OK / {failc} lỗi")
+    icon = "✓" if args.mode == "checkin" else ("⏻" if args.mode == "checkout" else "ℹ")
+    head = f"{icon} MyVDCD {args.mode.upper()} {datetime.now().strftime('%H:%M %d/%m')} — {okc} OK / {failc} lỗi"
+    body = "\n".join(l for l in log_lines if ("SUCCESS" in l or "ERROR" in l))
+    if body:
+        tg(head + "\n" + "\n".join(x.split("] ", 1)[-1] for x in body.splitlines()[:25]))
     write_log()
     return 0 if failc == 0 else 1
 

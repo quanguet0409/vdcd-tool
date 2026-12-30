@@ -27,6 +27,9 @@ jobs:
           printf '%s' "$ACCOUNTS_JSON" > MyVDCD/data/accounts.json
 
       - name: Run check-out
+        env:
+          VDCD_TG_TOKEN: ${{ secrets.VDCD_TG_TOKEN }}
+          VDCD_TG_CHAT: ${{ secrets.VDCD_TG_CHAT }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
             python server/run.py checkout --window

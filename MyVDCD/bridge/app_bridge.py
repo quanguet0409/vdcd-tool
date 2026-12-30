@@ -58,6 +58,9 @@ class AppBridge(QObject):
         self._online_timer = QTimer(self)
         self._online_timer.timeout.connect(self._check_online)
         self._online_timer.start(30_000)
+        self._watch_timer = QTimer(self)
+        self._watch_timer.timeout.connect(self._watch_tick)
+        self._watch_timer.start(60_000)
 
     # ─────────────────── helpers ───────────────────
 
@@ -139,7 +142,9 @@ class AppBridge(QObject):
                 "ghTokenSet": bool((self._cfg.get("ghToken") or "").strip()),
                 "ghRepo": self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool",
                 "nextAuto": self._next_auto_text(),
-                "cloudScheduleText": self._cloud_schedule_text()}
+                "cloudScheduleText": self._cloud_schedule_text(),
+                "tgSet": bool((self._cfg.get("tgToken") or "").strip()),
+                "tgChat": str(self._cfg.get("tgChat") or "")}
 
     settings = Property("QVariantMap", _settings_dict, notify=settingsChanged)
 
@@ -468,6 +473,100 @@ class AppBridge(QObject):
         except Exception:
             return ""
 
+    # ─────────────────── Telegram notify ───────────────────
+
+    def _tg(self, text):
+        """Gửi Telegram nếu đã cấu hình (không bao giờ ném lỗi ra ngoài)."""
+        try:
+            t = (self._cfg.get("tgToken") or "").strip()
+            c = str(self._cfg.get("tgChat") or "").strip()
+            if t and c:
+                core.tg_send(t, c, text)
+        except Exception:
+            pass
+
+    @Slot(str, str)
+    def saveTelegram(self, token, chat):
+        token = (token or "").strip()
+        chat = (chat or "").strip()
+        if not token or not chat:
+            self.toast.emit("Nhập đủ Telegram bot token + chat id", "error")
+            return
+        ok = core.tg_send(token, chat, "✅ MyVDCD: kết nối Telegram OK — thông báo auto sẽ gửi về đây")
+        if not ok:
+            self._log("ERROR", "Telegram: gửi thử thất bại — kiểm tra token/chat id (đã /start bot chưa?)")
+            self.toast.emit("Telegram gửi thử thất bại — kiểm tra token/chat id", "error")
+            return
+        self._cfg["tgToken"] = token
+        self._cfg["tgChat"] = chat
+        core.save_config(self._cfg)
+        self.settingsChanged.emit()
+        self._log("SUCCESS", "Đã lưu Telegram bot + gửi tin thử ✓")
+        self.toast.emit("Telegram OK ✓ — đã gửi tin thử", "success")
+
+    # ─────────────────── watch: miss-window + quên checkout hôm qua ───────────────────
+
+    def _watch_tick(self):
+        try:
+            now = datetime.now()
+            hm = now.strftime("%H:%M")
+            day = now.strftime("%Y-%m-%d")
+            if not self._accounts or self._busy:
+                return
+            st_all = core.load_json(core.STATE_FILE, {})
+            warned = st_all.get("warned") or {}
+            todo = []
+            for acc in self._accounts:
+                email = acc.get("email", "")
+                w = warned.get(email) or {}
+                if w.get("date") != day:
+                    w = {"date": day}
+                hm_min = core.hm_to_min(hm)
+                if hm_min is not None and hm_min > (core.hm_to_min(acc.get("checkinTo")) or 0) and not w.get("ci"):
+                    todo.append((acc, "ci"))
+                if hm_min is not None and hm_min > (core.hm_to_min(acc.get("checkoutTo")) or 0) and not w.get("co"):
+                    todo.append((acc, "co"))
+                if hm_min is not None and hm_min >= 7 * 60 and not w.get("y"):
+                    todo.append((acc, "y"))
+                warned[email] = w
+            if not todo:
+                return
+            if getattr(self, "_watch_running", False):
+                return
+            self._watch_running = True
+
+            def run():
+                msgs = []
+                try:
+                    for acc, kind in todo:
+                        email = acc.get("email", "")
+                        try:
+                            if kind in ("ci", "co"):
+                                st = core.today_status(email, acc["password"], proxy=acc.get("proxy", ""))
+                                if kind == "ci" and not st.get("checkedIn"):
+                                    msgs.append(f"⚠ {email}: CHƯA CHECK-IN hôm nay (khung {acc.get('checkinFrom')}–{acc.get('checkinTo')})")
+                                if kind == "co" and st.get("checkedIn") and not st.get("checkedOut"):
+                                    msgs.append(f"⚠ {email}: CHƯA CHECK-OUT hôm nay (khung {acc.get('checkoutFrom')}–{acc.get('checkoutTo')})")
+                            else:
+                                for d in core.yesterday_open_records(email, acc["password"], proxy=acc.get("proxy", "")):
+                                    msgs.append(f"⚠ {email}: hôm qua ({d}) QUÊN CHECK-OUT — kiểm tra HRIS/giải trình")
+                        except Exception:
+                            pass
+                    for acc, kind in todo:
+                        st_all.setdefault("warned", {}).setdefault(acc.get("email", ""), {})[kind] = True
+                    core.save_json(core.STATE_FILE, st_all)
+                    if msgs:
+                        for m in msgs:
+                            self._log("WARN", m)
+                        self.toast.emit(msgs[0] + (" …" if len(msgs) > 1 else ""), "warn")
+                        self._tg("MyVDCD cảnh báo " + now.strftime("%H:%M %d/%m") + "\n" + "\n".join(msgs))
+                finally:
+                    self._watch_running = False
+
+            self._pool.submit(run)
+        except Exception:
+            pass
+
     def _put_gh_secret(self, token, name, value):
         """PUT GitHub Actions secret (sealed box — cần pynacl)."""
         from nacl import public as _pub
@@ -649,6 +748,7 @@ class AppBridge(QObject):
                             self._log("SUCCESS", f"☁ {label} xong trên cloud ✓ {url}")
                             self.toast.emit(f"{label} xong trên cloud ✓", "success")
                             self.cloudState.emit("success", f"✓ {label} xong trên cloud · run #{rid}")
+                            self._tg(f"✓ {label} xong trên cloud {datetime.now().strftime('%H:%M %d/%m')}\n{url}")
                         else:
                             # lấy step bị fail để "báo bug" rõ ràng
                             steps = []
@@ -664,6 +764,7 @@ class AppBridge(QObject):
                             self.toast.emit(f"{label} lỗi trên cloud ({concl}){detail}", "error")
                             self.cloudState.emit("failed",
                                 f"✘ {label} lỗi trên cloud ({concl}){detail} — xem {url}")
+                            self._tg(f"✘ {label} lỗi trên cloud ({concl}){detail} {datetime.now().strftime('%H:%M %d/%m')}\n{url}")
                         self._emit_stats()
                         self._emit_accounts()
                         self.settingsChanged.emit()
@@ -770,10 +871,14 @@ class AppBridge(QObject):
                 except Exception as e:
                     return acc["email"], False, str(e), 0
 
+            auto_res = []
             with ThreadPoolExecutor(max_workers=min(4, len(due))) as ex:
                 for email, ok, msg, ms in ex.map(one, due):
                     self.batchRow.emit(email, "success" if ok else "failed", msg, ms)
                     self._log("SUCCESS" if ok else "ERROR", f"[{email}] {msg}")
+                    auto_res.append(("✓" if ok else "✘") + f" {email}: {msg}")
+            if auto_res:
+                self._tg(f"AUTO (app) {datetime.now().strftime('%H:%M %d/%m')}\n" + "\n".join(auto_res))
             self._emit_stats()
             self._emit_accounts()
             self._set_busy(False)

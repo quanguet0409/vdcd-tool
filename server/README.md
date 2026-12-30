@@ -96,3 +96,36 @@ VDCD_DATA_DIR=/opt/vdcd/data
 - Server/VPS sẽ để lại `checkinIp` = IP server trong record chấm công (đúng như bản app chạy máy nhà) — dùng `proxy` per-nick nếu cần IP khác
 - Bản app desktop (PySide6) có thêm xem ảnh, sửa từng nick, auto theo khung giờ… — server runner chỉ cần `accounts.json` + ảnh
 - Không cần đồng bộ gì thêm: app và server đọc cùng 1 file schema `accounts.json`
+
+
+## Thông báo Telegram (feature 1) + cảnh báo miss-window (3) + quên checkout hôm qua (4)
+
+### App (desktop)
+Settings → **TELEGRAM — THÔNG BÁO KẾT QUẢ AUTO**: nhập bot token + chat id → **Lưu & gửi thử**.
+- Mỗi lần ☁ AUTO CHECK-IN/OUT xong/lỗi → Telegram (kèm link run)
+- Auto local chạy xong → Telegram
+- Watchdog trong app (mỗi 60s): sau `checkinTo` mà chưa checkin, sau `checkoutTo` mà chưa checkout, hoặc hôm qua còn record chưa checkout → log WARN + toast + Telegram (1 lần/ngày)
+
+### Cloud (GitHub Actions)
+Thêm 2 secrets: `VDCD_TG_TOKEN`, `VDCD_TG_CHAT` (Settings → Secrets → Actions).
+- Workflow `attendance-checkin` / `attendance-checkout` gửi summary Telegram sau mỗi run
+- Workflow mới **`attendance-watch.yml`** — cron `5 1,12 * * 1-6` (08:05 & 19:05 VN, T2–T7) chạy `python server/run.py watch`:
+  - ⚠ chưa check-in sau khung, ⚠ chưa check-out sau khung, ⚠ hôm qua quên checkout
+  - exit 0 kể cả có cảnh báo (cảnh báo là thông tin, không phải lỗi CI)
+
+Tạo bot: @BotFather → /newbot → token; chat id: nhắn /start bot rồi GET `api.telegram.org/bot<TOKEN>/getUpdates`.
+
+## Cron ngoài đúng giờ (feature 2) — Cloudflare Worker
+
+`server/cloudflare-worker/` có sẵn `worker.js` + `wrangler.toml` (cron 00:30 & 11:00 UTC = 07:30 & 18:00 VN, T2–T7 → gọi `workflow_dispatch`).
+
+```bash
+npm i -g wrangler
+wrangler login
+cd server/cloudflare-worker
+wrangler secret put GH_TOKEN     # GitHub PAT fine-grained: Actions read & write, repo này
+wrangler deploy
+# test tay: https://<worker>.workers.dev/?wf=attendance-checkin.yml
+```
+
+Không dùng Cloudflare thì **cron-job.org** (free) — xem mục cron ngoài ở trên.

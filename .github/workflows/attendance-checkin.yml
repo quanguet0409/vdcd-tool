@@ -37,6 +37,9 @@ jobs:
           fi
 
       - name: Run check-in
+        env:
+          VDCD_TG_TOKEN: ${{ secrets.VDCD_TG_TOKEN }}
+          VDCD_TG_CHAT: ${{ secrets.VDCD_TG_CHAT }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
             python server/run.py checkin --window

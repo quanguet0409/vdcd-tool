@@ -1,0 +1,10 @@
+name = "vdcd-cron"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# UTC. 00:30 = 07:30 VN (checkin) · 11:00 = 18:00 VN (checkout) · T2–T7
+crons = ["30 0 * * 1-6", "0 11 * * 1-6"]
+
+[vars]
+GH_REPO = "quanguet0409/vdcd-tool"

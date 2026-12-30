@@ -19,6 +19,8 @@ Flickable {
     property string lonText: ""
     property string ghToken: ""
     property string ghRepo: "quanguet0409/vdcd-tool"
+    property string tgToken: ""
+    property string tgChat: ""
 
     Connections {
         target: bridge
@@ -207,6 +209,52 @@ Flickable {
                 Text {
                     text: "Hỏi đáp: hôm nay bấm rồi thì mai có phải bấm lại không? KHÔNG — lịch cloud tự chạy hằng ngày (T2–T7, 07:30–07:59 & 18:00–19:00); bấm chỉ để chạy ngay lập tức."
                     color: Theme.border; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+            }
+        }
+
+        // Telegram notifications
+        Rectangle {
+            Layout.fillWidth: true
+            radius: 14; color: Theme.surf; border.color: Theme.border; border.width: 1
+            implicitHeight: tgCol.implicitHeight + 28
+            ColumnLayout {
+                id: tgCol
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 10
+                RowLayout {
+                    Text { text: "TELEGRAM — THÔNG BÁO KẾT QUẢ AUTO"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: page.settings.tgSet ? ("● đã lưu · chat " + (page.settings.tgChat || "")) : "○ chưa cấu hình"
+                        color: page.settings.tgSet ? Theme.success : Theme.warning
+                        font.family: "Segoe UI"; font.pixelSize: Theme.fs(11)
+                    }
+                }
+                Text {
+                    text: "Tạo bot: nhắn @BotFather → /newbot → copy token. Lấy chat id: nhắn /start bot rồi mở api.telegram.org/bot<TOKEN>/getUpdates tìm chat.id (hoặc nhắn @userinfobot). Mỗi lần auto checkin/out (cloud hoặc app) + cảnh báo miss-window sẽ nhắn về Telegram."
+                    color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                RowLayout {
+                    spacing: 10
+                    Field {
+                        Layout.preferredWidth: 360
+                        label: "Bot token"; password: true; placeholder: "123456:ABC…"; implicitHeight: 60
+                        text: page.tgToken
+                        onEdited: function (t) { page.tgToken = t }
+                    }
+                    Field {
+                        Layout.preferredWidth: 220
+                        label: "Chat id"; placeholder: "123456789"; implicitHeight: 60
+                        text: page.tgChat
+                        onEdited: function (t) { page.tgChat = t }
+                    }
+                    AppButton {
+                        text: "Lưu & gửi thử"; color: Theme.primary
+                        Layout.alignment: Qt.AlignBottom
+                        onClicked: bridge.saveTelegram(page.tgToken, page.tgChat)
+                    }
                 }
             }
         }

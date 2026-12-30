@@ -545,3 +545,43 @@ def gh_run(token, repo, run_id):
 def gh_run_jobs(token, repo, run_id):
     st, data = gh_request("GET", f"/repos/{repo}/actions/runs/{run_id}/jobs", token)
     return (data or {}).get("jobs") or []
+
+
+# ───────────────────── Telegram notify ─────────────────────
+
+def tg_send(token, chat_id, text, timeout=15):
+    """Gửi tin nhắn Telegram (nếu có token+chat). Trả về True nếu ok."""
+    token = (token or "").strip()
+    chat_id = str(chat_id or "").strip()
+    if not token or not chat_id:
+        return False
+    body = json.dumps({"chat_id": chat_id, "text": text[:3900],
+                       "disable_web_page_preview": True}).encode("utf-8")
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",
+                                 method="POST", data=body,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+# ───────────────────── quên checkout hôm qua ─────────────────────
+
+def yesterday_open_records(email, password, proxy=None):
+    """Tên ngày (dd/mm) của các record hôm qua chưa checkout (nếu có)."""
+    try:
+        cache = get_token(email, password, proxy=proxy)
+        res = http(f"/attendances?userId={cache['userId']}", token=cache["token"], proxy=proxy)
+        rows = ((res.get("data") or {}).get("content")) or []
+    except Exception:
+        return []
+    y = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    out = []
+    for r in rows:
+        ci = (r.get("checkinAt") or "")[:10]
+        if ci == y and not r.get("checkoutAt"):
+            out.append(y)
+            break
+    return out
