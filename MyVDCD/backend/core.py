@@ -1,3 +1,4 @@
+import calendar
 # -*- coding: utf-8 -*-
 """MyVDCD backend core — API, accounts, attendance, batch.
 Ported 1:1 from vdcd_tool.py business logic (same endpoints, payloads, schema).
@@ -414,6 +415,48 @@ def do_checkout(email, password, proxy=None, attendance_type=ATTENDANCE_TYPE_OFF
 
 
 # ───────────────────── time windows / auto ─────────────────────
+
+WORKING_TYPE_WORKDAY = 1
+
+
+def work_month_info(email, password, proxy=None, now=None):
+    """CHỈ ĐỌC: thông tin công tháng này — ngày công, đi muộn, phép, số ngày làm còn lại, ngày online đã dùng."""
+    now = now or datetime.now()
+    cache = get_token(email, password, proxy=proxy)
+    tok, uid = cache["token"], cache["userId"]
+    out = {"monthLabel": f"{now.month:02d}/{now.year}", "workingDaysWorked": None, "onTimeDays": None,
+           "lateDays": None, "leaveDays": None, "workingDaysTotal": None, "workingDaysLeft": None,
+           "onlineDaysUsed": None}
+    try:
+        last = calendar.monthrange(now.year, now.month)[1]
+        res = http(f"/timesheets/my-summary?fromDate={now.year}-{now.month:02d}-01"
+                   f"&toDate={now.year}-{now.month:02d}-{last:02d}T23:59:59", token=tok, proxy=proxy)
+        d = res.get("data") or {}
+        out["workingDaysWorked"] = d.get("workingDays")
+        out["onTimeDays"] = d.get("onTimeDays")
+        out["lateDays"] = d.get("lateDays")
+        out["leaveDays"] = d.get("leaveDays")
+    except Exception as e:
+        out["summaryError"] = str(e)[:140]
+    try:
+        days = http("/working-date", token=tok, proxy=proxy).get("data") or []
+        wd = [d for d in days
+              if int(d.get("month") or 0) == now.month and int(d.get("year") or 0) == now.year
+              and int(d.get("type") or 0) == WORKING_TYPE_WORKDAY]
+        out["workingDaysTotal"] = len(wd)
+        out["workingDaysLeft"] = sum(1 for d in wd if int(d.get("day") or 0) > now.day)
+    except Exception as e:
+        out["workdayError"] = str(e)[:140]
+    try:
+        rows = (http(f"/attendances?userId={uid}&size=100", token=tok, proxy=proxy).get("data") or {}).get("content") or []
+        prefix = f"{now.year}-{now.month:02d}"
+        dates = {(r.get("checkinAt") or "")[:10] for r in rows
+                 if r.get("attendanceType") == ATTENDANCE_TYPE_ONLINE and (r.get("checkinAt") or "").startswith(prefix)}
+        out["onlineDaysUsed"] = len([x for x in dates if x])
+    except Exception as e:
+        out["onlineError"] = str(e)[:140]
+    return out
+
 
 def hm_to_min(s):
     try:

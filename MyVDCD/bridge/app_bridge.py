@@ -221,6 +221,63 @@ class AppBridge(QObject):
                             "success" if okc == len(results) else "warn")
         self._pool.submit(run)
 
+    @Slot()
+    def checkSummary(self):
+        """CHỈ ĐỌC: kiểm tra trạng thái hôm nay + công tháng (ngày công, muộn, phép, ngày làm còn lại, online đã dùng)."""
+        accounts = list(self._accounts)
+        if not accounts:
+            self.toast.emit("Chưa có tài khoản nào", "warn")
+            return
+        if self._busy:
+            return
+        self._set_busy(True)
+        self._log("INFO", f"📋 Kiểm tra công {len(accounts)} tài khoản (chỉ đọc)…")
+
+        def one(acc):
+            email = acc["email"]
+            try:
+                st = core.today_status(email, acc["password"], proxy=acc.get("proxy", ""))
+                wi = core.work_month_info(email, acc["password"], proxy=acc.get("proxy", ""))
+                return email, st, wi, None
+            except Exception as e:
+                return email, None, None, str(e)
+
+        def run():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(8, len(accounts))) as ex:
+                results = list(ex.map(one, accounts))
+            for email, st, wi, err in results:
+                if err:
+                    self._failed.add(email)
+                    self._log("ERROR", f"[{email}] {err}")
+                    continue
+                self._status[email] = st
+                self._failed.discard(email)
+                self.accountVerified.emit(email, True, st["text"])
+                ap = st.get("approval") or {}
+                l1 = f"[{email}] {st['text']}"
+                if st.get("typeName"):
+                    l1 += f" · {st['typeName']}"
+                if ap.get("has"):
+                    l1 += f" · Duyệt: {st.get('approvalText')}"
+                self._log("SUCCESS" if st.get("checkedIn") else "INFO", l1)
+                if wi:
+
+                    def v(k):
+                        x = wi.get(k)
+                        return "?" if x is None else x
+                    l2 = (f"[{email}] Tháng {wi.get('monthLabel')}: công {v('workingDaysWorked')} ngày · đúng giờ {v('onTimeDays')}"
+                          f" · muộn {v('lateDays')} · phép {v('leaveDays')} · còn {v('workingDaysLeft')}/{v('workingDaysTotal')}"
+                          f" ngày làm · online đã dùng {v('onlineDaysUsed')} ngày")
+                    self._log("INFO", l2)
+                    if wi.get("summaryError") or wi.get("workdayError") or wi.get("onlineError"):
+                        self._log("WARN", f"[{email}] thiếu dữ liệu: {(wi.get('summaryError') or wi.get('workdayError') or wi.get('onlineError'))[:100]}")
+            self._emit_stats()
+            self._emit_accounts()
+            self._set_busy(False)
+            self.toast.emit("Kiểm tra công xong — xem Console", "success")
+        self._pool.submit(run)
+
     # ─────────────────── batch actions ───────────────────
 
     @Slot(str)

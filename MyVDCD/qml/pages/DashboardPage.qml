@@ -50,6 +50,7 @@ Flickable {
                 }
             }
             Item { Layout.fillWidth: true }
+            AppButton { text: "📋  Kiểm tra công"; color: Theme.elev; onClicked: bridge.checkSummary(); enabled: !bridge.busy }
             AppButton { text: "⟳  Làm mới trạng thái"; color: Theme.elev; onClicked: bridge.refreshStatus(); enabled: !bridge.busy }
         }
 
