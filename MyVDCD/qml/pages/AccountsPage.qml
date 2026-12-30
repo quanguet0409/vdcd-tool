@@ -138,7 +138,15 @@ Item {
                     ColumnLayout {
                         Layout.preferredWidth: 230
                         spacing: 0
-                        Text { text: modelData.email; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                        RowLayout {
+                            spacing: 4
+                            Text {
+                                visible: !!modelData.cloud
+                                text: "☁"
+                                color: Theme.primary; font.family: "Segoe UI"; font.pixelSize: Theme.fs(12)
+                            }
+                            Text { text: modelData.email; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                        }
                         Text {
                             visible: !!(modelData.proxy && modelData.proxy.length)
                             text: modelData.proxy ? ("proxy " + modelData.proxy) : ""

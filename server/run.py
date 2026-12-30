@@ -162,6 +162,10 @@ def main():
                 log("INFO", f"schedule.json: days={sch.get('days')} ci={sch.get('checkinFrom')}-{sch.get('checkinTo')} co={sch.get('checkoutFrom')}-{sch.get('checkoutTo')}")
             except Exception as e:
                 log("WARN", f"schedule.json lỗi: {e}")
+        if not accounts:
+            log("INFO", f"SKIP — {hm} (thứ {wd}): cloud không có tài khoản nào")
+            write_log()
+            return 0
         due = [a for a in accounts if core.due_window(a, args.mode, now)]
         if not due:
             log("INFO", f"SKIP — {hm} (thứ {wd}) ngoài khung giờ/{core.parse_days(accounts[0].get('days'))} của {len(accounts)} tài khoản")
@@ -170,9 +174,9 @@ def main():
         log("INFO", f"Trong khung {hm} (thứ {wd}): {len(due)}/{len(accounts)} tài khoản")
         accounts = due
     if not accounts:
-        log("WARN", "Không có tài khoản nào trong accounts.json")
+        log("INFO", "Không có tài khoản nào trong accounts.json — bỏ qua")
         write_log()
-        return 1
+        return 0
 
     offices = core.get_offices()
     log("INFO", f"RUN {args.mode.upper()} · {len(accounts)} tài khoản · data={core.DATA_DIR}")

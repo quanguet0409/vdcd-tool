@@ -109,6 +109,7 @@ class AppBridge(QObject):
                 "checkoutTo": acc.get("checkoutTo", ""),
                 "days": acc.get("days", "1,2,3,4,5,6"),
                 "auto": bool(acc.get("auto")),
+                "cloud": bool(acc.get("cloud")),
                 "photoCount": len(core.list_photos(acc.get("photoDir", ""))),
                 "photos": core.list_photos(acc.get("photoDir", ""))[:6],
                 "statusOk": (acc["email"] not in self._failed) and bool(st),
@@ -129,6 +130,32 @@ class AppBridge(QObject):
 
     offices = Property("QVariantList", _offices_list, notify=officesChanged)
 
+    def _sched_text(self, a):
+        mp = {"1": "T2", "2": "T3", "3": "T4", "4": "T5", "5": "T6", "6": "T7", "7": "CN"}
+        parts = [x.strip() for x in str(a.get("days") or "").split(",") if x.strip()]
+        dtxt = " ".join(mp.get(x, x) for x in parts) or "Mọi ngày"
+        return (f"{dtxt} · {a.get('checkinFrom')}–{a.get('checkinTo')} / "
+                f"{a.get('checkoutFrom')}–{a.get('checkoutTo')}")
+
+    def _cloud_accounts_list(self):
+        """Tài khoản đang bật cờ ☁ (sẽ được đẩy lên GitHub Actions) + trạng thái đồng bộ."""
+        synced = set(((self._cfg.get("cloudSynced") or {}).get("emails")) or [])
+        out = []
+        for i, acc in enumerate(self._accounts):
+            if not acc.get("cloud"):
+                continue
+            out.append({
+                "index": i,
+                "email": acc.get("email", ""),
+                "typeName": core.ATTENDANCE_TYPE_NAMES.get(int(acc.get("attendanceType", 1) or 1), "Văn phòng"),
+                "scheduleText": self._sched_text(acc),
+                "photoCount": len(core.list_photos(acc.get("photoDir", ""))),
+                "synced": acc.get("email", "") in synced,
+            })
+        return out
+
+    cloudAccounts = Property("QVariantList", _cloud_accounts_list, notify=accountsChanged)
+
     def _stats_dict(self):
         in_ = sum(1 for s in self._status.values() if s.get("checkedIn"))
         out_ = sum(1 for s in self._status.values() if s.get("checkedOut"))
@@ -148,7 +175,9 @@ class AppBridge(QObject):
                 "nextAuto": self._next_auto_text(),
                 "cloudScheduleText": self._cloud_schedule_text(),
                 "tgSet": bool((self._cfg.get("tgToken") or "").strip()),
-                "tgChat": str(self._cfg.get("tgChat") or "")}
+                "tgChat": str(self._cfg.get("tgChat") or ""),
+                "cloudSyncedAt": str((self._cfg.get("cloudSynced") or {}).get("at") or ""),
+                "cloudSyncedCount": len(((self._cfg.get("cloudSynced") or {}).get("emails")) or [])}
 
     settings = Property("QVariantMap", _settings_dict, notify=settingsChanged)
 
@@ -381,6 +410,7 @@ class AppBridge(QObject):
             "days": (data.get("days") or "1,2,3,4,5,6").replace(" ", ""),
             "auto": bool(data.get("auto", False)),
             "attendanceType": int(data.get("attendanceType", 1) or 1),
+            "cloud": bool(data.get("cloud", False)),
         }
         if index < 0 or index >= len(self._accounts):
             # duplicate email check (same email can only exist once in accounts.json)
@@ -635,66 +665,104 @@ class AppBridge(QObject):
         """PUT GitHub Actions secret (sealed box — cần pynacl)."""
         from nacl import public as _pub
         import base64 as _b64
-        st, key = core.gh_request("GET", f"/repos/{self._cfg.get('ghRepo') or 'quanguet0409/vdcd-tool'}/actions/secrets/public-key", token)
+        repo = self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"
+        st, key = core.gh_request("GET", f"/repos/{repo}/actions/secrets/public-key", token)
         sealed = _pub.SealedBox(_pub.PublicKey(_b64.b64decode(key["key"]))).encrypt(value.encode("utf-8"))
         body = {"encrypted_value": _b64.b64encode(sealed).decode(), "key_id": key["key_id"]}
-        core.gh_request("PUT",
-                        f"/repos/{self._cfg.get('ghRepo') or 'quanguet0409/vdcd-tool'}/actions/secrets/{name}",
-                        token, body)
+        core.gh_request("PUT", f"/repos/{repo}/actions/secrets/{name}", token, body)
+
+    def _delete_gh_secret(self, token, name):
+        """DELETE GitHub Actions secret (bỏ qua nếu secret chưa tồn tại)."""
+        repo = self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"
+        try:
+            core.gh_request("DELETE", f"/repos/{repo}/actions/secrets/{name}", token)
+        except RuntimeError as e:
+            if "GitHub 404" not in str(e):
+                raise
+
+    def _cloud_push(self, token, accounts):
+        """Đẩy danh sách accounts (đã lọc cờ ☁) lên GitHub secrets.
+        Rỗng -> VDCD_ACCOUNTS_JSON = [] và xoá secret ảnh (cloud trống hẳn)."""
+        import io, base64, zipfile
+        gh = []
+        zbuf = io.BytesIO()
+        with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for a in accounts:
+                email = a["email"]
+                photos = core.list_photos(a.get("photoDir", ""))[:8]
+                for ph in photos:
+                    try:
+                        zf.writestr(f"photos/{email}/{os.path.basename(ph)}", open(ph, "rb").read())
+                    except Exception:
+                        pass
+                gh.append({
+                    "email": email, "password": a.get("password", ""),
+                    "office": a.get("office", 0),
+                    "photoDir": f"MyVDCD/data/photos/{email}",
+                    "checkinFrom": a.get("checkinFrom", "07:30"),
+                    "checkinTo": a.get("checkinTo", "07:59"),
+                    "checkoutFrom": a.get("checkoutFrom", "18:00"),
+                    "checkoutTo": a.get("checkoutTo", "19:00"),
+                    "days": a.get("days", "1,2,3,4,5,6"),
+                    "auto": bool(a.get("auto", False)), "proxy": a.get("proxy", ""),
+                    "attendanceType": int(a.get("attendanceType", 1) or 1),
+                })
+        self._put_gh_secret(token, "VDCD_ACCOUNTS_JSON", json.dumps(gh, ensure_ascii=False))
+        if gh:
+            self._put_gh_secret(token, "VDCD_PHOTOS_ZIP_B64", base64.b64encode(zbuf.getvalue()).decode())
+        else:
+            for name in ("VDCD_PHOTOS_ZIP_B64", "VDCD_PHOTO_B64"):
+                self._delete_gh_secret(token, name)
+        nphotos = sum(len(core.list_photos(a.get("photoDir", ""))) for a in accounts)
+        return gh, nphotos
 
     @Slot()
     def syncCloudAccounts(self):
-        """Đẩy TOÀN BỘ tài khoản + ảnh lên GitHub secrets để cloud chạy batch nhiều nick:
-        VDCD_ACCOUNTS_JSON (mọi account) + VDCD_PHOTOS_ZIP_B64 (ảnh từng nick)."""
+        """Đẩy các tài khoản có cờ ☁ (cloud=True) + ảnh lên GitHub secrets.
+        Không có tài khoản nào bật ☁ -> ghi đè VDCD_ACCOUNTS_JSON = [] (cloud trống)."""
         token = (self._cfg.get("ghToken") or "").strip()
         if not token:
             self.toast.emit("Chưa có GitHub token — Settings → GitHub Actions", "error")
             return
-        accounts = list(self._accounts)
-        if not accounts:
-            self.toast.emit("Chưa có tài khoản nào", "warn")
-            return
-        self._log("INFO", f"☁ Đồng bộ {len(accounts)} tài khoản + ảnh lên cloud…")
+        accounts = [a for a in self._accounts if a.get("cloud")]
+        self._log("INFO", f"☁ Đồng bộ lên cloud: {len(accounts)} tài khoản có cờ ☁" +
+                  ("" if accounts else " — cloud sẽ trống (không tài khoản nào)"))
 
         def run():
-            import io, base64, zipfile
             try:
-                gh = []
-                zbuf = io.BytesIO()
-                with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
-                    for a in accounts:
-                        email = a["email"]
-                        photos = core.list_photos(a.get("photoDir", ""))[:8]
-                        for ph in photos:
-                            try:
-                                zf.writestr(f"photos/{email}/{os.path.basename(ph)}",
-                                            open(ph, "rb").read())
-                            except Exception:
-                                pass
-                        gh.append({
-                            "email": email, "password": a.get("password", ""),
-                            "office": a.get("office", 0),
-                            "photoDir": f"MyVDCD/data/photos/{email}",
-                            "checkinFrom": a.get("checkinFrom", "07:30"),
-                            "checkinTo": a.get("checkinTo", "07:59"),
-                            "checkoutFrom": a.get("checkoutFrom", "18:00"),
-                            "checkoutTo": a.get("checkoutTo", "19:00"),
-                            "days": a.get("days", "1,2,3,4,5,6"),
-                            "auto": bool(a.get("auto", False)), "proxy": a.get("proxy", ""),
-                            "attendanceType": int(a.get("attendanceType", 1) or 1),
-                        })
-                self._put_gh_secret(token, "VDCD_ACCOUNTS_JSON",
-                                     json.dumps(gh, ensure_ascii=False))
-                self._put_gh_secret(token, "VDCD_PHOTOS_ZIP_B64",
-                                     base64.b64encode(zbuf.getvalue()).decode())
-                nphotos = sum(len(core.list_photos(a.get("photoDir", ""))) for a in accounts)
-                self._log("SUCCESS",
-                          f"☁ Đã đồng bộ {len(gh)} tài khoản + {nphotos} ảnh lên cloud ✓ (chạy batch được ngay)")
-                self.toast.emit(f"Đã đồng bộ {len(gh)} nick + {nphotos} ảnh lên cloud ✓", "success")
+                gh, nphotos = self._cloud_push(token, accounts)
+                self._cfg["cloudSynced"] = {
+                    "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "emails": [a.get("email", "") for a in accounts],
+                }
+                core.save_config(self._cfg)
+                if gh:
+                    self._log("SUCCESS", f"☁ Đã đồng bộ {len(gh)} tài khoản + {nphotos} ảnh lên cloud ✓")
+                    self.toast.emit(f"Đã đồng bộ {len(gh)} nick + {nphotos} ảnh lên cloud ✓", "success")
+                else:
+                    self._log("SUCCESS", "☁ Cloud đã trống — không tài khoản nào trên cloud ✓")
+                    self.toast.emit("Đã xoá toàn bộ tài khoản trên cloud ✓", "success")
+                self.settingsChanged.emit()
+                self._emit_accounts()
             except Exception as e:
                 self._log("ERROR", f"☁ Đồng bộ tài khoản lên cloud lỗi: {e}")
                 self.toast.emit(f"Đồng bộ lỗi: {e}", "error")
         self._pool.submit(run)
+
+    @Slot(str)
+    def removeFromCloud(self, email):
+        """Gỡ 1 tài khoản khỏi cloud: tắt cờ ☁ rồi đồng bộ lại ngay (secret + ảnh)."""
+        email = (email or "").strip()
+        idx = next((i for i, a in enumerate(self._accounts) if a.get("email") == email), -1)
+        if idx < 0:
+            self.toast.emit("Không tìm thấy tài khoản trong danh sách local", "error")
+            return
+        self._accounts[idx]["cloud"] = False
+        core.save_accounts(self._accounts)
+        self._emit_accounts()
+        self._log("INFO", f"☁ Gỡ {email} khỏi cloud — đang đồng bộ lại…")
+        self.toast.emit(f"Đã tắt cờ ☁ của {email} — đang đồng bộ lại cloud…", "info")
+        self.syncCloudAccounts()
 
     @Slot()
     def syncScheduleToCloud(self):

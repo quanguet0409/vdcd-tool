@@ -201,8 +201,56 @@ Flickable {
                         onClicked: bridge.syncScheduleToCloud()
                     }
                 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                RowLayout {
+                    spacing: 8
+                    Text { text: "CLOUD ACCOUNTS — tài khoản chạy trên cloud"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: page.settings.cloudSyncedAt ? ("Đồng bộ lần cuối: " + page.settings.cloudSyncedAt) : "Chưa đồng bộ lần nào"
+                        color: Theme.txt2; font.family: "Segoe UI"; font.pixelSize: Theme.fs(11)
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: bridge.cloudAccounts
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 42
+                            radius: 10; color: Theme.bg; border.color: Theme.border; border.width: 1
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 12; anchors.rightMargin: 8
+                                spacing: 10
+                                Text { text: "☁"; color: Theme.primary; font.family: "Segoe UI"; font.pixelSize: Theme.fs(12) }
+                                Text { text: modelData.email; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { text: modelData.typeName; color: Theme.txt2; font.family: "Segoe UI"; font.pixelSize: Theme.fs(11) }
+                                Text { text: modelData.scheduleText; color: Theme.txt; font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(10) }
+                                Text { text: modelData.photoCount + " ảnh"; color: modelData.photoCount > 0 ? Theme.txt2 : Theme.warning; font.family: "Segoe UI"; font.pixelSize: Theme.fs(11) }
+                                Text { text: modelData.synced ? "● đã đồng bộ" : "○ chưa đồng bộ"; color: modelData.synced ? Theme.success : Theme.warning; font.family: "Segoe UI"; font.pixelSize: Theme.fs(11) }
+                                AppButton {
+                                    text: "Gỡ khỏi cloud"; ghost: true; textColor: Theme.danger; fontSize: 11
+                                    implicitHeight: 30
+                                    onClicked: bridge.removeFromCloud(modelData.email)
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        visible: bridge.cloudAccounts.length === 0
+                        text: "Chưa có tài khoản nào bật cờ ☁ — vào Accounts → Edit, bật \"Chạy trên cloud\". Bấm ☁ Đồng bộ tài khoản + ảnh khi danh sách trống sẽ xoá sạch tài khoản trên cloud."
+                        color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                    }
+                }
                 Text {
-                    text: "Đổi khung giờ/ngày trong Accounts → Edit (vd 07:30–07:59, 18:00–19:00, ngày 1,2,3,4,5,6) rồi bấm Đẩy lịch auto lên cloud để lịch GitHub chạy đúng khung mới. Nhiều tài khoản: thêm nick + ảnh rồi bấm ☁ Đồng bộ tài khoản + ảnh — cloud sẽ BATCH mọi nick trong 1 lần bấm AUTO. Sau đó bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT ở Overview để chạy ngay — máy nhà không cần treo, kết quả hiện progress + toast + Console."
+                    text: "☁ Đồng bộ tài khoản + ảnh chỉ đẩy các nick đang bật cờ ☁ (Accounts → Edit). Gỡ 1 nick khỏi cloud: bấm \"Gỡ khỏi cloud\" ở danh sách trên (app tắt cờ ☁ rồi đẩy lại secret + ảnh ngay) — nick vẫn giữ nguyên trong danh sách local."
+                    color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                Text {
+                    text: "Đổi khung giờ/ngày trong Accounts → Edit (vd 07:30–07:59, 18:00–19:00, ngày 1,2,3,4,5,6) rồi bấm Đẩy lịch auto lên cloud để lịch GitHub chạy đúng khung mới. Sau đó bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT ở Overview để chạy ngay — máy nhà không cần treo, kết quả hiện progress + toast + Console."
                     color: Theme.border; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
 

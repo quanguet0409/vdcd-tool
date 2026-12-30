@@ -75,3 +75,12 @@ API endpoints, payload check-in (`attendanceType`, `location{lat,lon,radius}`, `
 - Sau khi chấm, Attendance page hiển thị **Duyệt:** lấy từ `explanation` của record (1 Chờ duyệt · 2 Đã duyệt · 3 Từ chối · 4 Cần bổ sung) kèm `processedByUserName` + ngày duyệt + lý do
 - Checkout dùng attendanceType của record hôm nay (fallback theo account)
 - Online sync lên cloud qua ☁ Đồng bộ tài khoản + ảnh (có `attendanceType` trong accounts JSON)
+
+## Cờ ☁ cloud + CLOUD ACCOUNTS (Settings)
+
+- Mỗi tài khoản có cờ `cloud` (Accounts → Edit → **☁ Chạy trên cloud**; nick mới mặc định bật, nick cũ chưa có cờ = tắt). Accounts hiện badge ☁ cạnh email khi nick bật cờ.
+- **☁ Đồng bộ tài khoản + ảnh** chỉ đẩy các nick đang bật ☁ (kèm tối đa 8 ảnh/nick) lên GitHub secrets `VDCD_ACCOUNTS_JSON` + `VDCD_PHOTOS_ZIP_B64`.
+- Mục **CLOUD ACCOUNTS** trong Settings liệt kê các nick đang bật ☁: email, hình thức (Văn phòng/Online), khung giờ, số ảnh, ● đã đồng bộ / ○ chưa, và **lần đồng bộ cuối** (lưu trong `config.json` local, không lên git). Nút **Gỡ khỏi cloud** tắt cờ ☁ của nick rồi tự đẩy lại secret + ảnh ngay — nick vẫn còn trong danh sách local.
+- Không còn nick nào bật ☁ mà bấm Đồng bộ → app ghi `VDCD_ACCOUNTS_JSON = []` và xoá secret ảnh → cloud trống hẳn. `server/run.py` khi cloud có 0 tài khoản sẽ bỏ qua (exit 0), không crash nhánh `--window`.
+- GitHub secret là **write-only** (không đọc lại được) → danh sách cloud phản ánh đúng những gì app đã đẩy theo cờ ☁ local; muốn chắc thì bấm Đồng bộ 1 lần sau khi sửa cờ.
+- Cần `PyNaCl` để mã hoá secret khi đồng bộ (đã thêm vào `requirements.txt`); token GitHub phải có quyền **Secrets: Read and write** + **Contents: Read and write** (fine-grained) trên repo.

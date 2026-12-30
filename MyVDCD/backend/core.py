@@ -72,6 +72,7 @@ DEFAULT_ACCOUNT = {
     "days": "1,2,3,4,5,6",     # 1=T2 ... 7=CN (ISO weekday)
     "auto": False,
     "proxy": "",
+    "cloud": False,            # True = đẩy lên GitHub Actions khi đồng bộ cloud
 }
 
 
@@ -136,7 +137,7 @@ def save_accounts(accounts):
 def account_public(acc):
     return {k: acc.get(k) for k in ("email", "office", "photoDir",
                                     "checkinFrom", "checkinTo",
-                                    "checkoutFrom", "checkoutTo", "auto")}
+                                    "checkoutFrom", "checkoutTo", "auto", "cloud")}
 
 
 # ───────────────────────── HTTP layer ─────────────────────────

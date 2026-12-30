@@ -31,6 +31,7 @@ Popup {
     property string coTo: "19:00"
     property bool fAuto: false
     property int fType: 1
+    property bool fCloud: true
 
     function openFor(index, acc) {
         editIndex = index
@@ -47,10 +48,11 @@ Popup {
             fProxy = acc.proxy || ""
             fDays = acc.days || "1,2,3,4,5,6"
             fType = acc.attendanceType === 5 ? 5 : 1
+            fCloud = acc.cloud === true
         } else {
             fEmail = ""; fPass = ""; fOffice = 0; fPhoto = ""
             ciFrom = "07:30"; ciTo = "07:59"; coFrom = "18:00"; coTo = "19:00"; fAuto = false
-            fProxy = ""; fDays = "1,2,3,4,5,6"; fType = 1
+            fProxy = ""; fDays = "1,2,3,4,5,6"; fType = 1; fCloud = true
         }
         open()
     }
@@ -224,6 +226,22 @@ Popup {
             }
         }
 
+        // Cloud flag
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Switch { checked: dlg.fCloud; onCheckedChanged: dlg.fCloud = checked }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 1
+                Text { text: "☁ Chạy trên cloud (GitHub Actions)"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                Text {
+                    text: "Bật ☁: khi bấm ☁ Đồng bộ ở Settings, nick này + ảnh được đẩy lên cloud. Tắt ☁: không đưa lên cloud (và lần đồng bộ tới sẽ gỡ khỏi cloud)."
+                    color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+            }
+        }
+
         Item { Layout.fillHeight: true }
         RowLayout {
             Layout.fillWidth: true
@@ -239,7 +257,8 @@ Popup {
                         "checkoutFrom": dlg.coFrom, "checkoutTo": dlg.coTo, "days": dlg.fDays,
                         "auto": dlg.fAuto,
                         "attendanceType": dlg.fType,
-                        "proxy": dlg.fProxy
+                        "proxy": dlg.fProxy,
+                        "cloud": dlg.fCloud
                     })
                     dlg.close()
                 }
