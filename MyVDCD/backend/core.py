@@ -364,7 +364,11 @@ def do_checkout(email, password, proxy=None):
                    body={"attendanceType": ATTENDANCE_TYPE_OFFICE}, token=cache["token"], proxy=proxy)
         return True, False, res.get("message") or "Check-out thành công"
     except RuntimeError as e:
-        return False, False, str(e)
+        msg = str(e)
+        # "Phiếu chấm công đã checkout" = hôm nay đã checkout rồi -> coi như xong, không phải lỗi
+        if "đã checkout" in msg.lower():
+            return True, True, msg
+        return False, False, msg
 
 
 # ───────────────────── time windows / auto ─────────────────────

@@ -64,6 +64,24 @@ Lưu ý GitHub Actions:
 - IP là IP của GitHub runner (thay đổi liên tục) — muốn IP cố định thì gắn `proxy` vào từng nick
 - Repo public: secrets vẫn được mã hoá, không lộ. **Không bao giờ commit accounts.json / ảnh thật**
 
+### GitHub schedule có thể trễ / bị bỏ (đã gặp thật)
+
+Trong vận hành thực tế gặp: cron `30 10 * * 1-5` (17:30 VN) của của checkout chạy lúc **01:14 VN** (trễ 7h44), còn cron check-in 07:55 không chạy. Đây là hạn chế đã biết của `schedule` trên GitHub Actions (delay/drop khi tải cao, đặc biệt repo công khai).
+
+Cách giảm rủi ro (đã áp dụng trong repo):
+- Cron chạy **mỗi 15 phút** trong khoảng `07:00–08:45` (check-in) và `17:00–18:45` (check-out) VN, T2–T6
+- Lệnh có cờ `--window`: chỉ chấm khi đang trong khung giờ của account (`checkinFrom..checkinTo` / `checkoutFrom..checkoutTo`); ngoài khung → `SKIP` (exit 0), không gọi API
+- Ghim **nhiều cơ hội** → chỉ cần 1 lần chạy trúng khung giờ là xong; các lần sau nhận "Đã chấm công hôm nay" = OK
+
+Muốn **đúng giờ tuyệt đối** thì dùng nguồn cron ngoài (miễn phí) gọi `workflow_dispatch`:
+- **cron-job.org** (free): tạo 2 job POST tới
+  `https://api.github.com/repos/quanguet0409/vdcd-tool/actions/workflows/attendance-checkin.yml/dispatches`
+  và `…/attendance-checkout.yml/dispatches`
+  - Body: `{"ref":"main"}`
+  - Header: `Authorization: Bearer <GitHub token>`, `Accept: application/vnd.github+json`, `Content-Type: application/json`
+  - Giờ: 07:55 và 17:30 (T2–T6, timezone Asia/Ho_Chi_Minh)
+- Hoặc Cloudflare Worker Cron Trigger gọi API trên, hoặc VPS cron (Phương án C).
+
 ## Phương án C — server bất kỳ có Python (cron tay)
 
 ```cron

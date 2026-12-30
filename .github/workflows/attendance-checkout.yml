@@ -2,7 +2,8 @@ name: MyVDCD check-out
 
 on:
   schedule:
-    - cron: "30 10 * * 1-5"  # 17:30 Asia/Ho_Chi_Minh (UTC+7), T2-T6
+    # 17:00–18:45 VN (UTC 10:00–11:45), T2-T6, thử mỗi 15 phút.
+    - cron: "*/15 10-11 * * 1-5"
   workflow_dispatch:
 
 jobs:
@@ -25,4 +26,9 @@ jobs:
           printf '%s' "$ACCOUNTS_JSON" > MyVDCD/data/accounts.json
 
       - name: Run check-out
-        run: python server/run.py checkout
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            python server/run.py checkout --window
+          else
+            python server/run.py checkout
+          fi

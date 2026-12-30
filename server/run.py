@@ -89,11 +89,23 @@ def main():
     ap.add_argument("mode", choices=["checkin", "checkout", "status"])
     ap.add_argument("--email", default="", help="chỉ chạy cho 1 email")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--window", action="store_true",
+                    help="chỉ chạy account đang trong khung giờ check-in/check-out của nó (dùng cho cron nhiều lần)")
     args = ap.parse_args()
 
     accounts = core.load_accounts()
     if args.email:
         accounts = [a for a in accounts if a.get("email", "").lower() == args.email.lower()]
+    if args.window:
+        hm = datetime.now().strftime("%H:%M")
+        frm, to = ("checkinFrom", "checkinTo") if args.mode == "checkin" else ("checkoutFrom", "checkoutTo")
+        due = [a for a in accounts if core.in_window(hm, a.get(frm), a.get(to))]
+        if not due:
+            log("INFO", f"SKIP — {hm} ngoài khung giờ {args.mode} của {len(accounts)} tài khoản")
+            write_log()
+            return 0
+        log("INFO", f"Trong khung giờ {hm}: {len(due)}/{len(accounts)} tài khoản")
+        accounts = due
     if not accounts:
         log("WARN", "Không có tài khoản nào trong accounts.json")
         write_log()

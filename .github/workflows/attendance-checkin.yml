@@ -2,7 +2,9 @@ name: MyVDCD check-in
 
 on:
   schedule:
-    - cron: "55 0 * * 1-5"   # 07:55 Asia/Ho_Chi_Minh (UTC+7), T2-T6
+    # 07:00–08:45 VN (UTC 00:00–01:45), T2-T6, thử mỗi 15 phút.
+    # GitHub schedule hay trễ -> chạy nhiều lần, job chỉ check-in khi đang trong khung giờ account.
+    - cron: "*/15 0-1 * * 1-5"
   workflow_dispatch:
 
 jobs:
@@ -29,4 +31,9 @@ jobs:
           fi
 
       - name: Run check-in
-        run: python server/run.py checkin
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            python server/run.py checkin --window
+          else
+            python server/run.py checkin
+          fi
