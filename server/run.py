@@ -131,15 +131,46 @@ def watch():
     return 0
 
 
+def info():
+    """CHỈ ĐỌC (cloud): in ra danh sách tài khoản đang nằm trong secret + lịch schedule.json."""
+    accounts = core.load_accounts()
+    sch = {}
+    try:
+        sch = json.load(open(os.path.join(ROOT, "schedule.json"), encoding="utf-8"))
+    except Exception:
+        pass
+    log("INFO", "CLOUD_INFO " + json.dumps({
+        "accounts": len(accounts),
+        "schedule": sch,
+        "checkedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }, ensure_ascii=False))
+    for a in accounts:
+        photos = core.list_photos(a.get("photoDir", ""))
+        at = int(a.get("attendanceType", 1) or 1)
+        log("INFO", "CLOUD_ACCOUNT " + json.dumps({
+            "email": a.get("email", ""),
+            "attendanceType": at,
+            "typeName": core.ATTENDANCE_TYPE_NAMES.get(at, "Văn phòng"),
+            "days": a.get("days", "1,2,3,4,5,6"),
+            "checkinFrom": a.get("checkinFrom"), "checkinTo": a.get("checkinTo"),
+            "checkoutFrom": a.get("checkoutFrom"), "checkoutTo": a.get("checkoutTo"),
+            "photoCount": len(photos),
+        }, ensure_ascii=False))
+    write_log()
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["checkin", "checkout", "status", "watch"])
+    ap.add_argument("mode", choices=["checkin", "checkout", "status", "watch", "info"])
     ap.add_argument("--email", default="", help="chỉ chạy cho 1 email")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--window", action="store_true",
                     help="chỉ chạy account đang trong khung giờ check-in/check-out của nó (dùng cho cron nhiều lần)")
     args = ap.parse_args()
 
+    if args.mode == "info":
+        return info()
     if args.mode == "watch":
         return watch()
 

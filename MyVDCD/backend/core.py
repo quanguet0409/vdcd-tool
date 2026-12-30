@@ -639,6 +639,44 @@ def gh_run_jobs(token, repo, run_id):
     return (data or {}).get("jobs") or []
 
 
+def gh_active_runs(token, repo):
+    """Các workflow run đang chạy / đang xếp hàng (dedupe by id)."""
+    out = {}
+    for status in ("in_progress", "queued", "waiting", "requested", "pending"):
+        try:
+            st, data = gh_request("GET", f"/repos/{repo}/actions/runs?status={status}&per_page=50", token)
+            for r in (data or {}).get("workflow_runs") or []:
+                out[r.get("id")] = r
+        except Exception:
+            continue
+    return list(out.values())
+
+
+def gh_run_logs(token, repo, run_id):
+    """Tải log của run (zip) và trả về text gộp các file .txt."""
+    import io
+    import zipfile
+    url = f"{GITHUB_API}/repos/{repo}/actions/runs/{run_id}/logs"
+    req = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + (token or "").strip(),
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "MyVDCD-AutoAttendance"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"GitHub {e.code}: {e.read().decode('utf-8', 'ignore')[:200]}") from None
+    except Exception as e:
+        raise RuntimeError(f"Không tải được log GitHub: {e}") from None
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        return "\n".join(z.read(n).decode("utf-8", "ignore")
+                         for n in z.namelist() if n.endswith(".txt"))
+    except Exception:
+        return raw.decode("utf-8", "ignore")
+
+
 # ───────────────────── Telegram notify ─────────────────────
 
 def tg_send(token, chat_id, text, timeout=15):

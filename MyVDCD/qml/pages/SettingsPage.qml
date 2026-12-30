@@ -249,6 +249,42 @@ Flickable {
                     text: "☁ Đồng bộ tài khoản + ảnh chỉ đẩy các nick đang bật cờ ☁ (Accounts → Edit). Gỡ 1 nick khỏi cloud: bấm \"Gỡ khỏi cloud\" ở danh sách trên (app tắt cờ ☁ rồi đẩy lại secret + ảnh ngay) — nick vẫn giữ nguyên trong danh sách local."
                     color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                RowLayout {
+                    spacing: 8
+                    ColumnLayout {
+                        spacing: 1
+                        Layout.fillWidth: true
+                        Text { text: "TRÊN CLOUD THẬT — kiểm tra bằng workflow chỉ đọc (không chấm công):"; color: Theme.txt2; font.family: "Segoe UI"; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                        Text {
+                            text: {
+                                var list = bridge.cloudInfo
+                                if (list && list.length > 0) {
+                                    return list.map(function (a) {
+                                        var ph = a.photoCount ? (" · " + a.photoCount + " ảnh") : ""
+                                        return a.email + " (" + (a.typeName || "Văn phòng") + ph + ")"
+                                    }).join("   |   ")
+                                }
+                                return page.settings.cloudInfoAt
+                                    ? ("Trống — 0 tài khoản (kiểm tra lúc " + page.settings.cloudInfoAt + ")")
+                                    : "Chưa kiểm tra — bấm ☁ Kiểm tra cloud"
+                            }
+                            color: (bridge.cloudInfo && bridge.cloudInfo.length > 0) ? Theme.txt : Theme.txt2
+                            font.family: "Cascadia Mono"; font.pixelSize: Theme.fs(11)
+                            wrapMode: Text.WordWrap; Layout.fillWidth: true
+                        }
+                    }
+                    AppButton {
+                        text: page.settings.cloudChecking ? "Đang kiểm tra…" : "☁ Kiểm tra cloud"
+                        ghost: true; fontSize: 12
+                        enabled: !page.settings.cloudChecking
+                        onClicked: bridge.checkCloud()
+                    }
+                    AppButton {
+                        text: "⏹ Hủy tác vụ cloud"; ghost: true; textColor: Theme.danger; fontSize: 12
+                        onClicked: bridge.cancelCloudRuns()
+                    }
+                }
                 Text {
                     text: "Đổi khung giờ/ngày trong Accounts → Edit (vd 07:30–07:59, 18:00–19:00, ngày 1,2,3,4,5,6) rồi bấm Đẩy lịch auto lên cloud để lịch GitHub chạy đúng khung mới. Sau đó bấm ☁ AUTO CHECK-IN / ☁ AUTO CHECK-OUT ở Overview để chạy ngay — máy nhà không cần treo, kết quả hiện progress + toast + Console."
                     color: Theme.border; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true

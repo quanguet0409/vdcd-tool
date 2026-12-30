@@ -84,3 +84,5 @@ API endpoints, payload check-in (`attendanceType`, `location{lat,lon,radius}`, `
 - Không còn nick nào bật ☁ mà bấm Đồng bộ → app ghi `VDCD_ACCOUNTS_JSON = []` và xoá secret ảnh → cloud trống hẳn. `server/run.py` khi cloud có 0 tài khoản sẽ bỏ qua (exit 0), không crash nhánh `--window`.
 - GitHub secret là **write-only** (không đọc lại được) → danh sách cloud phản ánh đúng những gì app đã đẩy theo cờ ☁ local; muốn chắc thì bấm Đồng bộ 1 lần sau khi sửa cờ.
 - Cần `PyNaCl` để mã hoá secret khi đồng bộ (đã thêm vào `requirements.txt`); token GitHub phải có quyền **Secrets: Read and write** + **Contents: Read and write** (fine-grained) trên repo.
+- **☁ Kiểm tra cloud**: dispatch workflow `attendance-info.yml` (chỉ đọc — in ra danh sách tài khoản thật trong secret + lịch `schedule.json`, không gọi API chấm công) rồi đọc log trả về → hiện đúng "TRÊN CLOUD THẬT" trong Settings.
+- **⏹ Hủy tác vụ cloud**: hủy mọi workflow run `attendance-*` đang chạy / đang xếp hàng trên GitHub Actions (cần token quyền Actions: Read and write).

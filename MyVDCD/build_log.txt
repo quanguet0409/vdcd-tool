@@ -1,0 +1,114 @@
+203 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
+203 INFO: Python: 3.14.4
+230 INFO: Platform: Windows-10-10.0.19044-SP0
+231 INFO: Python environment: C:\Python314
+231 INFO: wrote D:\vdcd-tool\MyVDCD\MyVDCD-2.spec
+236 INFO: Module search paths (PYTHONPATH):
+['D:\\vdcd-tool\\MyVDCD',
+ 'C:\\Python314\\python314.zip',
+ 'C:\\Python314\\DLLs',
+ 'C:\\Python314\\Lib',
+ 'C:\\Python314',
+ 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages',
+ 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\win32',
+ 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\win32\\lib',
+ 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\pythonwin',
+ 'C:\\Python314\\Lib\\site-packages',
+ 'D:\\vdcd-tool\\MyVDCD']
+758 INFO: Appending 'datas' from .spec
+759 INFO: checking Analysis
+759 INFO: Building Analysis because Analysis-00.toc is non existent
+759 INFO: Looking for Python shared library...
+759 INFO: Using Python shared library: C:\Python314\python314.dll
+759 INFO: Running Analysis Analysis-00.toc
+759 INFO: Target bytecode optimization level: 0
+759 INFO: Initializing module dependency graph...
+761 INFO: Initializing module graph hook caches...
+784 INFO: Analyzing modules for base_library.zip ...
+2792 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+3303 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+4016 INFO: Processing standard module hook 'hook-math.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+4243 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+4265 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+8104 INFO: Caching module dependency graph...
+8159 INFO: Analyzing D:\vdcd-tool\MyVDCD\main.py
+8172 INFO: Processing standard module hook 'hook-PySide6.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+8382 INFO: Processing standard module hook 'hook-shiboken6.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+8962 INFO: Processing standard module hook 'hook-PySide6.QtNetwork.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+13208 INFO: Processing standard module hook 'hook-PySide6.QtCore.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+19538 INFO: Processing standard module hook 'hook-PySide6.QtGui.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+39484 INFO: Processing standard module hook 'hook-PySide6.QtQml.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+42655 WARNING: QtLibraryInfo(PySide6): QML plugin binary 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PySide6\\qml\\Qt\\labs\\assetdownloader\\qmlassetdownloaderprivateplugin.dll' does not exist!
+60293 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+60458 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+60956 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+60963 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+61214 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+61234 INFO: Processing standard module hook 'hook-urllib3.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+61455 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+61456 INFO: SetuptoolsInfo: initializing cached setuptools info...
+62202 INFO: Setuptools: 'backports' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.backports'!
+62214 INFO: Processing standard module hook 'hook-setuptools.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+62236 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+62286 INFO: Processing pre-safe-import-module hook 'hook-jaraco.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+62286 INFO: Setuptools: 'jaraco' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.jaraco'!
+62306 INFO: Processing pre-safe-import-module hook 'hook-more_itertools.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+62306 INFO: Setuptools: 'more_itertools' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.more_itertools'!
+62567 INFO: Processing standard module hook 'hook-_osx_support.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+62572 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+63567 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+64008 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+64009 INFO: Processing pre-safe-import-module hook 'hook-importlib_resources.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+64011 INFO: Processing standard module hook 'hook-importlib_resources.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+64082 INFO: Processing pre-safe-import-module hook 'hook-zipp.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+64082 INFO: Setuptools: 'zipp' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.zipp'!
+65220 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+65220 INFO: Setuptools: 'tomli' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.tomli'!
+66287 INFO: Processing pre-safe-import-module hook 'hook-wheel.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+66287 INFO: Setuptools: 'wheel' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.wheel'!
+67377 INFO: Processing standard module hook 'hook-certifi.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+67455 INFO: Processing standard module hook 'hook-charset_normalizer.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+67783 INFO: Processing standard module hook 'hook-cryptography.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+69484 INFO: hook-cryptography: cryptography does not seem to be using dynamically linked OpenSSL.
+70158 INFO: Processing standard module hook 'hook-bcrypt.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+70239 INFO: Processing standard module hook 'hook-nacl.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+70461 INFO: Processing module hooks (post-graph stage)...
+70472 WARNING: Hidden import "importlib_resources.trees" not found!
+71061 INFO: Processing standard module hook 'hook-webbrowser.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+71683 INFO: Performing binary vs. data reclassification (2706 entries)
+72472 INFO: Looking for ctypes DLLs
+72523 INFO: Analyzing run-time hooks ...
+72527 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\rthooks'
+72531 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\rthooks'
+72533 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\rthooks'
+72536 INFO: Including run-time hook 'pyi_rth_cryptography_openssl.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+72537 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\rthooks'
+72541 INFO: Including run-time hook 'pyi_rth_pyside6.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\rthooks'
+72543 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+72545 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PyInstaller\\hooks'
+72633 INFO: Creating base_library.zip...
+72660 INFO: Looking for dynamic libraries
+73479 INFO: Extra DLL search directories (AddDllDirectory): ['C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\shiboken6']
+73479 INFO: Extra DLL search directories (PATH): ['C:\\Users\\Admin\\AppData\\Roaming\\Python\\Python314\\site-packages\\PySide6']
+79580 INFO: Warnings written to D:\vdcd-tool\MyVDCD\build\MyVDCD-2\warn-MyVDCD-2.txt
+79648 INFO: Graph cross-reference written to D:\vdcd-tool\MyVDCD\build\MyVDCD-2\xref-MyVDCD-2.html
+79782 INFO: checking PYZ
+79782 INFO: Building PYZ because PYZ-00.toc is non existent
+79782 INFO: Building PYZ (ZlibArchive) D:\vdcd-tool\MyVDCD\build\MyVDCD-2\PYZ-00.pyz
+80139 INFO: Building PYZ (ZlibArchive) D:\vdcd-tool\MyVDCD\build\MyVDCD-2\PYZ-00.pyz completed successfully.
+80211 INFO: checking PKG
+80211 INFO: Building PKG because PKG-00.toc is non existent
+80211 INFO: Building PKG (CArchive) MyVDCD-2.pkg
+100572 INFO: Building PKG (CArchive) MyVDCD-2.pkg completed successfully.
+100677 INFO: Bootloader C:\Users\Admin\AppData\Roaming\Python\Python314\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+100677 INFO: checking EXE
+100677 INFO: Building EXE because EXE-00.toc is non existent
+100677 INFO: Building EXE from EXE-00.toc
+100678 INFO: Copying bootloader EXE to D:\vdcd-tool\MyVDCD\dist\MyVDCD-2.exe
+100680 INFO: Copying icon to EXE
+100682 INFO: Copying 0 resources to EXE
+100682 INFO: Embedding manifest in EXE
+100684 INFO: Appending PKG archive to EXE
+100808 INFO: Fixing EXE headers
+102748 INFO: Building EXE from EXE-00.toc completed successfully.
+102849 INFO: Build complete! The results are available in: D:\vdcd-tool\MyVDCD\dist

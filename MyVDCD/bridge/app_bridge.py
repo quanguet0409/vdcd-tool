@@ -34,6 +34,7 @@ class AppBridge(QObject):
     accountVerified = Signal(str, bool, str)          # email, ok, text
     autoTick = Signal()
     cloudState = Signal(str, str)      # phase: dispatch|queued|running|success|failed|error|idle ; text
+    cloudInfoChanged = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -48,6 +49,9 @@ class AppBridge(QObject):
         self._lock = __import__("threading").Lock()
         self._logs = []
         self._batch_running = False
+        self._cloud_info = []       # kết quả kiểm tra cloud thật (workflow info)
+        self._cloud_info_at = ""
+        self._cloud_checking = False
 
         # auto scheduler: check every 30s
         self._timer = QTimer(self)
@@ -156,6 +160,11 @@ class AppBridge(QObject):
 
     cloudAccounts = Property("QVariantList", _cloud_accounts_list, notify=accountsChanged)
 
+    def _cloud_info_list(self):
+        return list(self._cloud_info)
+
+    cloudInfo = Property("QVariantList", _cloud_info_list, notify=cloudInfoChanged)
+
     def _stats_dict(self):
         in_ = sum(1 for s in self._status.values() if s.get("checkedIn"))
         out_ = sum(1 for s in self._status.values() if s.get("checkedOut"))
@@ -177,7 +186,9 @@ class AppBridge(QObject):
                 "tgSet": bool((self._cfg.get("tgToken") or "").strip()),
                 "tgChat": str(self._cfg.get("tgChat") or ""),
                 "cloudSyncedAt": str((self._cfg.get("cloudSynced") or {}).get("at") or ""),
-                "cloudSyncedCount": len(((self._cfg.get("cloudSynced") or {}).get("emails")) or [])}
+                "cloudSyncedCount": len(((self._cfg.get("cloudSynced") or {}).get("emails")) or []),
+                "cloudInfoAt": self._cloud_info_at,
+                "cloudChecking": self._cloud_checking}
 
     settings = Property("QVariantMap", _settings_dict, notify=settingsChanged)
 
@@ -763,6 +774,113 @@ class AppBridge(QObject):
         self._log("INFO", f"☁ Gỡ {email} khỏi cloud — đang đồng bộ lại…")
         self.toast.emit(f"Đã tắt cờ ☁ của {email} — đang đồng bộ lại cloud…", "info")
         self.syncCloudAccounts()
+
+    @Slot()
+    def checkCloud(self):
+        """Kiểm tra THẬT xem cloud đang có tài khoản nào: dispatch workflow `attendance-info.yml`
+        (chỉ đọc, không chấm công) rồi đọc log CLOUD_INFO / CLOUD_ACCOUNT trả về."""
+        token = (self._cfg.get("ghToken") or "").strip()
+        repo = self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"
+        if not token:
+            self.toast.emit("Chưa có GitHub token — Settings → GitHub Actions", "error")
+            return
+        if self._cloud_checking:
+            return
+        self._cloud_checking = True
+        self.settingsChanged.emit()
+        self._log("INFO", "☁ Kiểm tra tài khoản trên cloud (chỉ đọc)…")
+        wf = "attendance-info.yml"
+
+        def run():
+            try:
+                before = core.gh_latest_run(token, repo, wf)
+                before_id = (before or {}).get("id")
+                core.gh_dispatch(token, repo, wf, "main")
+                new_run = None
+                for _ in range(25):
+                    time.sleep(3)
+                    latest = core.gh_latest_run(token, repo, wf)
+                    if latest and latest.get("id") != before_id:
+                        new_run = latest
+                        break
+                if not new_run:
+                    raise RuntimeError("đã dispatch nhưng chưa thấy run mới — thử lại hoặc mở tab Actions")
+                rid = new_run["id"]
+                done = False
+                for _ in range(40):
+                    time.sleep(3)
+                    if core.gh_run(token, repo, rid).get("status") == "completed":
+                        done = True
+                        break
+                if not done:
+                    raise RuntimeError(f"run #{rid} chưa xong — thử lại sau")
+                text = ""
+                for _ in range(5):
+                    try:
+                        text = core.gh_run_logs(token, repo, rid)
+                        if "CLOUD_INFO " in text:
+                            break
+                    except Exception:
+                        pass
+                    time.sleep(3)
+                accounts = []
+                for line in text.splitlines():
+                    if "CLOUD_ACCOUNT " in line:
+                        try:
+                            accounts.append(json.loads(line.split("CLOUD_ACCOUNT ", 1)[1].strip()))
+                        except Exception:
+                            pass
+                self._cloud_info = accounts
+                self._cloud_info_at = datetime.now().strftime("%H:%M %d/%m")
+                self.cloudInfoChanged.emit()
+                if accounts:
+                    names = ", ".join(a.get("email", "?") for a in accounts)
+                    self._log("SUCCESS", f"☁ Cloud THẬT đang có {len(accounts)} tài khoản: {names}")
+                    self.toast.emit(f"Cloud đang có {len(accounts)} tài khoản", "success")
+                else:
+                    self._log("SUCCESS", "☁ Cloud THẬT đang trống — 0 tài khoản")
+                    self.toast.emit("Cloud đang trống — không có tài khoản nào", "info")
+            except Exception as e:
+                self._log("ERROR", f"☁ Kiểm tra cloud lỗi: {e}")
+                self.toast.emit(f"Kiểm tra cloud lỗi: {e}", "error")
+            finally:
+                self._cloud_checking = False
+                self.settingsChanged.emit()
+        self._pool.submit(run)
+
+    @Slot()
+    def cancelCloudRuns(self):
+        """Hủy các tác vụ cloud đang chạy / đang xếp hàng (workflow attendance-*)."""
+        token = (self._cfg.get("ghToken") or "").strip()
+        repo = self._cfg.get("ghRepo") or "quanguet0409/vdcd-tool"
+        if not token:
+            self.toast.emit("Chưa có GitHub token — Settings → GitHub Actions", "error")
+            return
+        self._log("INFO", "☁ Tìm tác vụ cloud đang chạy…")
+
+        def run():
+            try:
+                runs = core.gh_active_runs(token, repo)
+                mine = [r for r in runs
+                        if "attendance" in str(r.get("path") or "") or "MyVDCD" in str(r.get("name") or "")]
+                if not mine:
+                    self._log("INFO", "☁ Không có tác vụ cloud nào đang chạy")
+                    self.toast.emit("Không có tác vụ cloud nào đang chạy", "info")
+                    return
+                n = 0
+                for r in mine:
+                    try:
+                        core.gh_request("POST", f"/repos/{repo}/actions/runs/{r.get('id')}/cancel", token)
+                        n += 1
+                        self._log("WARN", f"☁ Đã hủy run #{r.get('id')} · {r.get('name', '')} · {r.get('status')}")
+                    except Exception as e:
+                        self._log("ERROR", f"☁ Không hủy được run #{r.get('id')}: {e}")
+                self.toast.emit(f"Đã gửi lệnh hủy {n}/{len(mine)} tác vụ cloud",
+                                "success" if n else "warn")
+            except Exception as e:
+                self._log("ERROR", f"☁ Hủy tác vụ cloud lỗi: {e}")
+                self.toast.emit(f"Hủy tác vụ lỗi: {e}", "error")
+        self._pool.submit(run)
 
     @Slot()
     def syncScheduleToCloud(self):
