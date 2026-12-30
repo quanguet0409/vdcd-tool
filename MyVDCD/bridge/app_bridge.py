@@ -17,6 +17,67 @@ MAX_LOGS = 2000
 IC = {"INFO": "INFO", "SUCCESS": "SUCCESS", "WARN": "WARN", "ERROR": "ERROR"}
 
 
+def _shrink_photo_bytes(path, max_side=480, quality=60):
+    """Ảnh → JPEG nhỏ (PySide6 QImage) để vừa giới hạn secret GitHub 48 KB. Trả None nếu lỗi."""
+    try:
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+        from PySide6.QtGui import QImage
+        img = QImage(path)
+        if img.isNull():
+            return None
+        if max(img.width(), img.height()) > max_side:
+            img = img.scaled(max_side, max_side, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        ba = QByteArray()
+        buf = QBuffer(ba)
+        buf.open(QIODevice.WriteOnly)
+        ok = img.save(buf, "JPG", quality)
+        buf.close()
+        return bytes(ba) if ok else None
+    except Exception:
+        return None
+
+
+def _cloud_photos_zip(accounts):
+    """Zip ảnh gửi cloud (photos/{email}/cloud-N.jpg), tự thu nhỏ dần cho vừa giới hạn
+    secret GitHub 48 KB (base64 ≤ ~46.000 ký tự). Trả (zip_bytes, base64_str, count)."""
+    import base64
+    import io
+    import zipfile
+    items = []
+    for a in accounts:
+        for ph in core.list_photos(a.get("photoDir", ""))[:8]:
+            items.append((a["email"], ph))
+    if not items:
+        return b"", "", 0
+    emails = []
+    for e, _ in items:
+        if e not in emails:
+            emails.append(e)
+    cache = {}
+    best = (b"", "", 0)
+    for max_side, q in ((480, 60), (400, 55), (340, 50), (300, 45),
+                        (260, 40), (220, 35), (180, 30), (140, 28)):
+        for cap in (8, 4, 2, 1):
+            sub = []
+            for e in emails:
+                sub.extend([it for it in items if it[0] == e][:cap])
+            zbuf = io.BytesIO()
+            with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for i, (email, ph) in enumerate(sub):
+                    key = (ph, max_side, q)
+                    if key not in cache:
+                        cache[key] = _shrink_photo_bytes(ph, max_side, q)
+                    data = cache[key]
+                    if data:
+                        zf.writestr(f"photos/{email}/cloud-{i + 1}.jpg", data)
+            raw = zbuf.getvalue()
+            b64 = base64.b64encode(raw).decode()
+            best = (raw, b64, len(sub))
+            if len(b64) <= 46000:
+                return best
+    return best
+
+
 class AppBridge(QObject):
     accountsChanged = Signal()
     officesChanged = Signal()
@@ -693,38 +754,34 @@ class AppBridge(QObject):
 
     def _cloud_push(self, token, accounts):
         """Đẩy danh sách accounts (đã lọc cờ ☁) lên GitHub secrets.
-        Rỗng -> VDCD_ACCOUNTS_JSON = [] và xoá secret ảnh (cloud trống hẳn)."""
-        import io, base64, zipfile
+        Rỗng -> VDCD_ACCOUNTS_JSON = [] và xoá secret ảnh (cloud trống hẳn).
+        Ảnh được thu nhỏ (≤480px, JPEG) để vừa giới hạn secret GitHub 48 KB."""
         gh = []
-        zbuf = io.BytesIO()
-        with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for a in accounts:
-                email = a["email"]
-                photos = core.list_photos(a.get("photoDir", ""))[:8]
-                for ph in photos:
-                    try:
-                        zf.writestr(f"photos/{email}/{os.path.basename(ph)}", open(ph, "rb").read())
-                    except Exception:
-                        pass
-                gh.append({
-                    "email": email, "password": a.get("password", ""),
-                    "office": a.get("office", 0),
-                    "photoDir": f"MyVDCD/data/photos/{email}",
-                    "checkinFrom": a.get("checkinFrom", "07:30"),
-                    "checkinTo": a.get("checkinTo", "07:59"),
-                    "checkoutFrom": a.get("checkoutFrom", "18:00"),
-                    "checkoutTo": a.get("checkoutTo", "19:00"),
-                    "days": a.get("days", "1,2,3,4,5,6"),
-                    "auto": bool(a.get("auto", False)), "proxy": a.get("proxy", ""),
-                    "attendanceType": int(a.get("attendanceType", 1) or 1),
-                })
+        for a in accounts:
+            email = a["email"]
+            gh.append({
+                "email": email, "password": a.get("password", ""),
+                "office": a.get("office", 0),
+                "photoDir": f"MyVDCD/data/photos/{email}",
+                "checkinFrom": a.get("checkinFrom", "07:30"),
+                "checkinTo": a.get("checkinTo", "07:59"),
+                "checkoutFrom": a.get("checkoutFrom", "18:00"),
+                "checkoutTo": a.get("checkoutTo", "19:00"),
+                "days": a.get("days", "1,2,3,4,5,6"),
+                "auto": bool(a.get("auto", False)), "proxy": a.get("proxy", ""),
+                "attendanceType": int(a.get("attendanceType", 1) or 1),
+            })
         self._put_gh_secret(token, "VDCD_ACCOUNTS_JSON", json.dumps(gh, ensure_ascii=False))
+        nphotos = 0
         if gh:
-            self._put_gh_secret(token, "VDCD_PHOTOS_ZIP_B64", base64.b64encode(zbuf.getvalue()).decode())
+            zraw, zb64, nphotos = _cloud_photos_zip(accounts)
+            if zb64:
+                self._put_gh_secret(token, "VDCD_PHOTOS_ZIP_B64", zb64)
+            else:
+                self._delete_gh_secret(token, "VDCD_PHOTOS_ZIP_B64")
         else:
             for name in ("VDCD_PHOTOS_ZIP_B64", "VDCD_PHOTO_B64"):
                 self._delete_gh_secret(token, name)
-        nphotos = sum(len(core.list_photos(a.get("photoDir", ""))) for a in accounts)
         return gh, nphotos
 
     @Slot()
@@ -824,10 +881,15 @@ class AppBridge(QObject):
                         pass
                     time.sleep(3)
                 accounts = []
+                seen_emails = set()
                 for line in text.splitlines():
                     if "CLOUD_ACCOUNT " in line:
                         try:
-                            accounts.append(json.loads(line.split("CLOUD_ACCOUNT ", 1)[1].strip()))
+                            item = json.loads(line.split("CLOUD_ACCOUNT ", 1)[1].strip())
+                            em = item.get("email", "")
+                            if em not in seen_emails:
+                                seen_emails.add(em)
+                                accounts.append(item)
                         except Exception:
                             pass
                 self._cloud_info = accounts

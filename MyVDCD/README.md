@@ -86,3 +86,4 @@ API endpoints, payload check-in (`attendanceType`, `location{lat,lon,radius}`, `
 - Cần `PyNaCl` để mã hoá secret khi đồng bộ (đã thêm vào `requirements.txt`); token GitHub phải có quyền **Secrets: Read and write** + **Contents: Read and write** (fine-grained) trên repo.
 - **☁ Kiểm tra cloud**: dispatch workflow `attendance-info.yml` (chỉ đọc — in ra danh sách tài khoản thật trong secret + lịch `schedule.json`, không gọi API chấm công) rồi đọc log trả về → hiện đúng "TRÊN CLOUD THẬT" trong Settings.
 - **⏹ Hủy tác vụ cloud**: hủy mọi workflow run `attendance-*` đang chạy / đang xếp hàng trên GitHub Actions (cần token quyền Actions: Read and write).
+- **Ảnh cloud tự thu nhỏ** (QImage → JPEG ≤480px, giảm dần tới 140px nếu cần, tối đa 8 ảnh/nick) để vừa giới hạn secret GitHub **48 KB** — trước đây ảnh gốc 65 KB gây lỗi `GitHub 422: Value is too large`. `gh_request` cũng tự thử lại 3 lần khi lỗi mạng tạm thời (timeout/connection aborted).

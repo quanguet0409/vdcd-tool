@@ -600,20 +600,27 @@ def gh_request(method, path, token, body=None, timeout=30):
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, method=method, data=data, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read().decode("utf-8", "ignore")
-            return r.status, (json.loads(raw) if raw else {})
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", "ignore")
+    for attempt in range(3):
         try:
-            payload = json.loads(raw)
-            msg = payload.get("message") or raw[:200]
-        except ValueError:
-            msg = raw[:200] or f"HTTP {e.code}"
-        raise RuntimeError(f"GitHub {e.code}: {msg}") from None
-    except Exception as e:
-        raise RuntimeError(f"Không kết nối được GitHub: {e}") from None
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read().decode("utf-8", "ignore")
+                return r.status, (json.loads(raw) if raw else {})
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "ignore")
+            try:
+                payload = json.loads(raw)
+                msg = payload.get("message") or raw[:200]
+            except ValueError:
+                msg = raw[:200] or f"HTTP {e.code}"
+            raise RuntimeError(f"GitHub {e.code}: {msg}") from None
+        except Exception as e:
+            err = str(e).lower()
+            transient = any(k in err for k in ("timed out", "timeout", "connection", "reset",
+                                               "aborted", "10053", "10054", "eof", "ssl"))
+            if attempt < 2 and transient:
+                time.sleep(2)
+                continue
+            raise RuntimeError(f"Không kết nối được GitHub: {e}") from None
 
 
 def gh_dispatch(token, repo, workflow, ref="main"):
@@ -671,8 +678,16 @@ def gh_run_logs(token, repo, run_id):
         raise RuntimeError(f"Không tải được log GitHub: {e}") from None
     try:
         z = zipfile.ZipFile(io.BytesIO(raw))
-        return "\n".join(z.read(n).decode("utf-8", "ignore")
-                         for n in z.namelist() if n.endswith(".txt"))
+        seen = set()
+        parts = []
+        for n in z.namelist():
+            if not n.endswith(".txt"):
+                continue
+            for line in z.read(n).decode("utf-8", "ignore").splitlines():
+                if line not in seen:          # log tổng hợp (0_*.txt) trùng với log từng step
+                    seen.add(line)
+                    parts.append(line)
+        return "\n".join(parts)
     except Exception:
         return raw.decode("utf-8", "ignore")
 
