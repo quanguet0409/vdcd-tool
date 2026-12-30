@@ -55,8 +55,12 @@ def _cloud_photos_zip(accounts):
             emails.append(e)
     cache = {}
     best = (b"", "", 0)
-    for max_side, q in ((480, 60), (400, 55), (340, 50), (300, 45),
-                        (260, 40), (220, 35), (180, 30), (140, 28)):
+    combos = [(480, 60), (400, 55), (340, 50), (300, 45),
+              (260, 40), (220, 35), (180, 30), (140, 28)]
+    if len(items) <= 1:
+        # chỉ 1 ảnh → ưu tiên giữ nguyên độ phân giải gốc nếu vẫn vừa 48 KB
+        combos = [(1200, 65), (1200, 55)] + combos
+    for max_side, q in combos:
         for cap in (8, 4, 2, 1):
             sub = []
             for e in emails:
