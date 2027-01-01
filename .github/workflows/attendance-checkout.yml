@@ -41,7 +41,10 @@ jobs:
           if [ "$EVENT" = "workflow_dispatch" ] && [ "$FORCE" = "1" ]; then
             echo "FORCE=1 (nút AUTO trong app) → chạy ngay, bỏ qua ngày/khung giờ"
             python server/run.py checkout
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "dispatch (Cloudflare Worker / GitHub web) → đúng ngày + khung giờ; nếu trước khung ≤90 phút thì chờ tới đầu khung"
+            python server/run.py checkout --window --wait
           else
-            echo "chỉ chạy khi đúng ngày + khung giờ của account (--window)"
+            echo "schedule → chỉ chạy khi đúng ngày + khung giờ của account (--window)"
             python server/run.py checkout --window
           fi

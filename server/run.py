@@ -23,7 +23,7 @@ import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -171,6 +171,9 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--window", action="store_true",
                     help="chỉ chạy account đang trong khung giờ check-in/check-out của nó (dùng cho cron nhiều lần)")
+    ap.add_argument("--wait", action="store_true",
+                    help="dùng cùng --window: nếu đang trước khung giờ (≤90 phút) thì ngủ chờ tới đầu khung rồi chạy "
+                         "(cho trigger ngoài như Cloudflare Worker 07:30 khi khung bắt đầu 07:40)")
     args = ap.parse_args()
 
     if args.mode == "info":
@@ -202,6 +205,24 @@ def main():
             log("INFO", f"SKIP — {hm} ({wd}): cloud không có tài khoản nào")
             write_log()
             return 0
+        if args.wait:
+            frm_key = "checkinFrom" if args.mode == "checkin" else "checkoutFrom"
+            starts = [core.hm_to_min(a.get(frm_key)) for a in accounts]
+            starts = [s for s in starts if s is not None]
+            now_m = core.hm_to_min(hm)
+            if starts and now_m is not None and now_m < min(starts) \
+                    and min(starts) - now_m <= 90 and core.day_ok(accounts[0].get("days", ""), now):
+                diff_min = min(starts) - now_m
+                target = now.replace(second=0, microsecond=0) + timedelta(minutes=diff_min)
+                log("INFO", f"--wait: {hm} trước khung — chờ đến {target.strftime('%H:%M')} ({diff_min} phút)…")
+                write_log()
+                while datetime.now() < target:
+                    time.sleep(min(20, max(0.2, (target - datetime.now()).total_seconds())))
+                now = datetime.now()
+                hm = now.strftime("%H:%M")
+                wd = {1: "thứ 2", 2: "thứ 3", 3: "thứ 4", 4: "thứ 5", 5: "thứ 6",
+                      6: "thứ 7", 7: "CN"}.get(now.isoweekday(), str(now.isoweekday()))
+                log("INFO", f"--wait: thức lúc {hm} ({wd})")
         due = [a for a in accounts if core.due_window(a, args.mode, now)]
         if not due:
             log("INFO", f"SKIP — {hm} ({wd}) ngoài khung giờ/{core.parse_days(accounts[0].get('days'))} của {len(accounts)} tài khoản")
