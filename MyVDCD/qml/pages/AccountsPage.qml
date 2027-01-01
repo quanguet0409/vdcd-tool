@@ -145,6 +145,11 @@ Item {
                                 text: "☁"
                                 color: Theme.primary; font.family: "Segoe UI"; font.pixelSize: Theme.fs(12)
                             }
+                            Text {
+                                visible: !!modelData.onlineIfApproved
+                                text: "📝"
+                                font.family: "Segoe UI"; font.pixelSize: Theme.fs(11)
+                            }
                             Text { text: modelData.email; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
                         }
                         Text {

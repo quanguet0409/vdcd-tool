@@ -179,6 +179,7 @@ class AppBridge(QObject):
                 "days": acc.get("days", "1,2,3,4,5,6"),
                 "auto": bool(acc.get("auto")),
                 "cloud": bool(acc.get("cloud")),
+                "onlineIfApproved": bool(acc.get("onlineIfApproved")),
                 "photoCount": len(core.list_photos(acc.get("photoDir", ""))),
                 "photos": core.list_photos(acc.get("photoDir", ""))[:6],
                 "statusOk": (acc["email"] not in self._failed) and bool(st),
@@ -405,10 +406,12 @@ class AppBridge(QObject):
             t0 = time.time()
             try:
                 if mode == "checkin":
-                    ok, already, msg, photo = core.checkin_account(acc, offices)
+                    ok, already, msg, photo, note = core.checkin_account(acc, offices)
                     if ok:
                         text = ("Đã chấm công hôm nay" if already else "Check-in OK")
                         text += f" · ảnh {photo}"
+                        if note and note != "cố định":
+                            text += f" · {note}"
                         if not already:
                             st = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                             self._status[acc["email"]] = st
@@ -487,6 +490,7 @@ class AppBridge(QObject):
             "auto": bool(data.get("auto", False)),
             "attendanceType": int(data.get("attendanceType", 1) or 1),
             "cloud": bool(data.get("cloud", False)),
+            "onlineIfApproved": bool(data.get("onlineIfApproved", False)),
         }
         if index < 0 or index >= len(self._accounts):
             # duplicate email check (same email can only exist once in accounts.json)
@@ -579,12 +583,14 @@ class AppBridge(QObject):
             t0 = time.time()
             try:
                 if mode == "checkin":
-                    ok, already, msg, photo = core.checkin_account(acc, offices)
+                    ok, already, msg, photo, note = core.checkin_account(acc, offices)
                     if ok:
                         st = core.today_status(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
                         self._status[acc["email"]] = st
                         self._failed.discard(acc["email"])
-                        text = ("Đã chấm công hôm nay" if already else "Check-in OK") + f" · ảnh {photo}"
+                        text = (("Đã chấm công hôm nay" if already else "Check-in OK")
+                                + f" · ảnh {photo}"
+                                + (f" · {note}" if note and note != "cố định" else ""))
                         self._log("SUCCESS", f"[{acc['email']}] {text}")
                         self.toast.emit(text, "success" if not already else "info")
                     else:
@@ -774,6 +780,7 @@ class AppBridge(QObject):
                 "days": a.get("days", "1,2,3,4,5,6"),
                 "auto": bool(a.get("auto", False)), "proxy": a.get("proxy", ""),
                 "attendanceType": int(a.get("attendanceType", 1) or 1),
+                "onlineIfApproved": bool(a.get("onlineIfApproved", False)),
             })
         self._put_gh_secret(token, "VDCD_ACCOUNTS_JSON", json.dumps(gh, ensure_ascii=False))
         nphotos = 0
@@ -1037,7 +1044,7 @@ class AppBridge(QObject):
             try:
                 before = core.gh_latest_run(token, repo, wf)
                 before_id = (before or {}).get("id")
-                core.gh_dispatch(token, repo, wf, "main")
+                core.gh_dispatch(token, repo, wf, "main", {"force": "1"})
                 self.toast.emit(f"Đã gửi lệnh {label} lên cloud (GitHub)", "info")
                 self.cloudState.emit("queued", f"☁ {label}: đã dispatch — chờ GitHub nhận job…")
                 new_run = None
@@ -1172,7 +1179,7 @@ class AppBridge(QObject):
                 acc, kind = item
                 try:
                     if kind == "checkin":
-                        ok, already, msg, photo = core.checkin_account(acc, offices)
+                        ok, already, msg, photo, _note = core.checkin_account(acc, offices)
                     else:
                         ok, already, msg = core.checkout_account(acc)
                         photo = ""

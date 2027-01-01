@@ -6,6 +6,11 @@ on:
     # GitHub schedule hay trễ -> chạy nhiều lần; job chỉ check-in khi đang trong khung giờ + ngày của account (--window).
     - cron: "*/10 0-1 * * 1-6"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "1 = chạy ngay, bỏ qua ngày/khung giờ (nút AUTO trong app); để trống = chỉ chạy trong ngày/khung giờ"
+        required: false
+        default: ""
 
 jobs:
   checkin:
@@ -38,11 +43,15 @@ jobs:
 
       - name: Run check-in
         env:
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ github.event.inputs.force }}
           VDCD_TG_TOKEN: ${{ secrets.VDCD_TG_TOKEN }}
           VDCD_TG_CHAT: ${{ secrets.VDCD_TG_CHAT }}
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            python server/run.py checkin --window
-          else
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$FORCE" = "1" ]; then
+            echo "FORCE=1 (nút AUTO trong app) → chạy ngay, bỏ qua ngày/khung giờ"
             python server/run.py checkin
+          else
+            echo "chỉ chạy khi đúng ngày + khung giờ của account (--window)"
+            python server/run.py checkin --window
           fi

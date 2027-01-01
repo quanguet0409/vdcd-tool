@@ -33,6 +33,9 @@ ATTENDANCE_TYPE_OFFICE = 1
 ATTENDANCE_TYPE_ONLINE = 5
 ATTENDANCE_TYPE_NAMES = {1: "Văn phòng", 5: "Online"}
 APPROVAL_LABELS = {1: "Chờ duyệt", 2: "Đã duyệt", 3: "Từ chối", 4: "Cần bổ sung"}
+LEAVE_TYPE_ONLINE = 3        # LeaveRequest.leaveType: 1 Nghỉ phép · 2 Công tác · 3 Làm online
+LEAVE_STATUS_PENDING = 1     # 1 Pending · 2 Approved · 3 Rejected
+LEAVE_STATUS_APPROVED = 2
 
 
 def approval_info(exp):
@@ -73,6 +76,7 @@ DEFAULT_ACCOUNT = {
     "auto": False,
     "proxy": "",
     "cloud": False,            # True = đẩy lên GitHub Actions khi đồng bộ cloud
+    "onlineIfApproved": False, # True = có đơn 'Làm online' ĐÃ DUYỆT hôm nay → check-in Online, ngược lại Văn phòng
 }
 
 
@@ -137,7 +141,8 @@ def save_accounts(accounts):
 def account_public(acc):
     return {k: acc.get(k) for k in ("email", "office", "photoDir",
                                     "checkinFrom", "checkinTo",
-                                    "checkoutFrom", "checkoutTo", "auto", "cloud")}
+                                    "checkoutFrom", "checkoutTo", "auto", "cloud",
+                                    "onlineIfApproved")}
 
 
 # ───────────────────────── HTTP layer ─────────────────────────
@@ -563,13 +568,78 @@ def account_office(acc, offices):
 
 
 def checkin_account(acc, offices):
-    """Full checkin for one account dict. Returns (ok, already, msg, photo_name)."""
+    """Full checkin for one account dict.
+    Returns (ok, already, msg, photo_name, note) — note = lý do chọn loại chấm công
+    (vd 'đơn làm online đã duyệt' / 'cố định')."""
     office = account_office(acc, offices)
     photo = pick_photo(acc["email"], acc.get("photoDir", ""))
     proxy = acc.get("proxy", "")
+    atype, note = resolve_checkin_type(acc)
     ok, already, msg = do_checkin(acc["email"], acc["password"], office[1], office[2], photo, proxy=proxy,
-                                  attendance_type=int(acc.get("attendanceType", ATTENDANCE_TYPE_OFFICE) or 1))
-    return ok, already, msg, os.path.basename(photo)
+                                  attendance_type=atype)
+    return ok, already, msg, os.path.basename(photo), note
+
+
+def my_leave_requests(email, password, proxy=None, size=500, max_pages=5):
+    """CHỈ ĐỌC: đơn (nghỉ phép/công tác/làm online) của chính tài khoản.
+    API /leave-requests trả về danh sách toàn công ty → lọc client-side theo userId."""
+    cache = get_token(email, password, proxy=proxy)
+    tok, uid = cache["token"], cache["userId"]
+    out, page = [], 1
+    while page <= max_pages:
+        res = http(f"/leave-requests?size={size}&page={page}", token=tok, proxy=proxy)
+        d = res.get("data") or {}
+        rows = d.get("content") or []
+        out.extend(r for r in rows if r.get("userId") == uid)
+        if not rows or page >= int(d.get("totalPages") or 1):
+            break
+        page += 1
+    return out
+
+
+def online_leave_approved(email, password, proxy=None, now=None):
+    """Hôm nay có đơn 'Làm online' (leaveType=3) ĐÃ DUYỆT (status=2) của tài khoản không?
+    Trả (bool, note_text)."""
+    now = now or datetime.now()
+    day = now.strftime("%Y-%m-%d")
+    try:
+        rows = my_leave_requests(email, password, proxy=proxy)
+    except Exception as e:
+        return False, f"lỗi đọc đơn: {str(e)[:90]}"
+    pending = False
+    for r in rows:
+        try:
+            if int(r.get("leaveType") or 0) != LEAVE_TYPE_ONLINE:
+                continue
+        except Exception:
+            continue
+        sd = str(r.get("startDate") or "")[:10]
+        ed = str(r.get("endDate") or "")[:10] or sd
+        if not (sd and sd <= day <= ed):
+            continue
+        st = int(r.get("status") or 0)
+        if st == LEAVE_STATUS_APPROVED:
+            by = r.get("processedUserName") or ""
+            return True, "đơn làm online ĐÃ DUYỆT" + (f" ({by})" if by else "")
+        if st == LEAVE_STATUS_PENDING:
+            pending = True
+    if pending:
+        return False, "đơn làm online đang CHỜ duyệt"
+    return False, "không có đơn làm online đã duyệt"
+
+
+def resolve_checkin_type(acc, now=None):
+    """Loại chấm công dùng khi check-in → (attendanceType, note).
+    - onlineIfApproved=True: hôm nay có đơn 'Làm online' ĐÃ DUYỆT → Online (5); ngược lại Văn phòng (1).
+    - onlineIfApproved=False: giữ attendanceType cố định của tài khoản (1 hoặc 5)."""
+    atype = int(acc.get("attendanceType", ATTENDANCE_TYPE_OFFICE) or 1)
+    if not acc.get("onlineIfApproved"):
+        return atype, "cố định"
+    ok, why = online_leave_approved(acc["email"], acc["password"],
+                                    proxy=acc.get("proxy", ""), now=now)
+    if ok:
+        return ATTENDANCE_TYPE_ONLINE, why
+    return ATTENDANCE_TYPE_OFFICE, why
 
 
 def checkout_account(acc):
@@ -623,10 +693,14 @@ def gh_request(method, path, token, body=None, timeout=30):
             raise RuntimeError(f"Không kết nối được GitHub: {e}") from None
 
 
-def gh_dispatch(token, repo, workflow, ref="main"):
-    """Kích hoạt workflow_dispatch. Trả về thời điểm dispatch (UTC) để poll run mới."""
+def gh_dispatch(token, repo, workflow, ref="main", inputs=None):
+    """Kích hoạt workflow_dispatch. Trả về thời điểm dispatch (UTC) để poll run mới.
+    inputs: dict (vd {"force": "1"} cho nút AUTO trong app — bỏ qua khung giờ/ngày)."""
+    body = {"ref": ref}
+    if inputs:
+        body["inputs"] = inputs
     st, _ = gh_request("POST", f"/repos/{repo}/actions/workflows/{workflow}/dispatches",
-                       token, {"ref": ref})
+                       token, body)
     return st
 
 

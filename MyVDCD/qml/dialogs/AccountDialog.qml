@@ -11,7 +11,7 @@ Popup {
     dim: true
     padding: 0
     width: 640
-    height: 860
+    height: 920
     anchors.centerIn: Overlay.overlay
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
     exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 150 } }
@@ -32,6 +32,7 @@ Popup {
     property bool fAuto: false
     property int fType: 1
     property bool fCloud: true
+    property bool fOnlineIfApproved: false
 
     function openFor(index, acc) {
         editIndex = index
@@ -49,10 +50,11 @@ Popup {
             fDays = acc.days || "1,2,3,4,5,6"
             fType = acc.attendanceType === 5 ? 5 : 1
             fCloud = acc.cloud === true
+            fOnlineIfApproved = acc.onlineIfApproved === true
         } else {
             fEmail = ""; fPass = ""; fOffice = 0; fPhoto = ""
             ciFrom = "07:30"; ciTo = "07:59"; coFrom = "18:00"; coTo = "19:00"; fAuto = false
-            fProxy = ""; fDays = "1,2,3,4,5,6"; fType = 1; fCloud = true
+            fProxy = ""; fDays = "1,2,3,4,5,6"; fType = 1; fCloud = true; fOnlineIfApproved = false
         }
         open()
     }
@@ -242,6 +244,22 @@ Popup {
             }
         }
 
+        // Online theo đơn 'Làm online' đã duyệt
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Switch { checked: dlg.fOnlineIfApproved; onCheckedChanged: dlg.fOnlineIfApproved = checked }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 1
+                Text { text: "📝 Online nếu đơn \"Làm online\" đã duyệt"; color: Theme.txt; font.family: "Segoe UI"; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                Text {
+                    text: "Bật: trước khi check-in, app kiểm tra đơn \"Làm online\" của hôm nay đã được duyệt chưa → đã duyệt thì chấm công Online (5), chưa duyệt / không có đơn thì chấm công Văn phòng (1). Tắt: dùng Hình thức chấm công cố định ở trên."
+                    color: Theme.txt2; font.pixelSize: Theme.fs(11); font.family: "Segoe UI"; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+            }
+        }
+
         Item { Layout.fillHeight: true }
         RowLayout {
             Layout.fillWidth: true
@@ -258,7 +276,8 @@ Popup {
                         "auto": dlg.fAuto,
                         "attendanceType": dlg.fType,
                         "proxy": dlg.fProxy,
-                        "cloud": dlg.fCloud
+                        "cloud": dlg.fCloud,
+                        "onlineIfApproved": dlg.fOnlineIfApproved
                     })
                     dlg.close()
                 }

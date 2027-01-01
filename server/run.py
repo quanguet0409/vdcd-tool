@@ -89,9 +89,12 @@ def one_once(acc, mode, offices):
     t0 = time.time()
     try:
         if mode == "checkin":
-            ok, already, msg, photo = core.checkin_account(acc, offices)
+            ok, already, msg, photo, note = core.checkin_account(acc, offices)
             if ok:
-                return email, True, ("Đã chấm công hôm nay" if already else "Check-in OK") + f" · ảnh {photo}", time.time() - t0
+                txt = ("Đã chấm công hôm nay" if already else "Check-in OK") + f" · ảnh {photo}"
+                if note and note != "cố định":
+                    txt += f" · {note}"
+                return email, True, txt, time.time() - t0
             return email, False, msg, time.time() - t0
         if mode == "checkout":
             ok, already, msg = core.checkout_account(acc)
@@ -155,6 +158,7 @@ def info():
             "checkinFrom": a.get("checkinFrom"), "checkinTo": a.get("checkinTo"),
             "checkoutFrom": a.get("checkoutFrom"), "checkoutTo": a.get("checkoutTo"),
             "photoCount": len(photos),
+            "onlineIfApproved": bool(a.get("onlineIfApproved", False)),
         }, ensure_ascii=False))
     write_log()
     return 0
@@ -180,7 +184,8 @@ def main():
     if args.window:
         now = datetime.now()
         hm = now.strftime("%H:%M")
-        wd = now.isoweekday()
+        wd = {1: "thứ 2", 2: "thứ 3", 3: "thứ 4", 4: "thứ 5", 5: "thứ 6",
+              6: "thứ 7", 7: "CN"}.get(now.isoweekday(), str(now.isoweekday()))
         # lịch cloud: đọc schedule.json ở repo root (nếu có) -> ghi đè khung giờ/ngày cho mọi account
         sch_path = os.path.join(ROOT, "schedule.json")
         if os.path.exists(sch_path):
@@ -194,15 +199,15 @@ def main():
             except Exception as e:
                 log("WARN", f"schedule.json lỗi: {e}")
         if not accounts:
-            log("INFO", f"SKIP — {hm} (thứ {wd}): cloud không có tài khoản nào")
+            log("INFO", f"SKIP — {hm} ({wd}): cloud không có tài khoản nào")
             write_log()
             return 0
         due = [a for a in accounts if core.due_window(a, args.mode, now)]
         if not due:
-            log("INFO", f"SKIP — {hm} (thứ {wd}) ngoài khung giờ/{core.parse_days(accounts[0].get('days'))} của {len(accounts)} tài khoản")
+            log("INFO", f"SKIP — {hm} ({wd}) ngoài khung giờ/{core.parse_days(accounts[0].get('days'))} của {len(accounts)} tài khoản")
             write_log()
             return 0
-        log("INFO", f"Trong khung {hm} (thứ {wd}): {len(due)}/{len(accounts)} tài khoản")
+        log("INFO", f"Trong khung {hm} ({wd}): {len(due)}/{len(accounts)} tài khoản")
         accounts = due
     if not accounts:
         log("INFO", "Không có tài khoản nào trong accounts.json — bỏ qua")

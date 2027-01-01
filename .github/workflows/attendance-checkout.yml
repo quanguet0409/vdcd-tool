@@ -6,6 +6,11 @@ on:
     # Gate --window sẽ chỉ checkout khi đang trong khung giờ + ngày của account.
     - cron: "*/10 10-12 * * 1-6"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "1 = chạy ngay, bỏ qua ngày/khung giờ (nút AUTO trong app); để trống = chỉ chạy trong ngày/khung giờ"
+        required: false
+        default: ""
 
 jobs:
   checkout:
@@ -28,11 +33,15 @@ jobs:
 
       - name: Run check-out
         env:
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ github.event.inputs.force }}
           VDCD_TG_TOKEN: ${{ secrets.VDCD_TG_TOKEN }}
           VDCD_TG_CHAT: ${{ secrets.VDCD_TG_CHAT }}
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            python server/run.py checkout --window
-          else
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$FORCE" = "1" ]; then
+            echo "FORCE=1 (nút AUTO trong app) → chạy ngay, bỏ qua ngày/khung giờ"
             python server/run.py checkout
+          else
+            echo "chỉ chạy khi đúng ngày + khung giờ của account (--window)"
+            python server/run.py checkout --window
           fi

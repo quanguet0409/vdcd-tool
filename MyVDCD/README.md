@@ -87,3 +87,20 @@ API endpoints, payload check-in (`attendanceType`, `location{lat,lon,radius}`, `
 - **☁ Kiểm tra cloud**: dispatch workflow `attendance-info.yml` (chỉ đọc — in ra danh sách tài khoản thật trong secret + lịch `schedule.json`, không gọi API chấm công) rồi đọc log trả về → hiện đúng "TRÊN CLOUD THẬT" trong Settings.
 - **⏹ Hủy tác vụ cloud**: hủy mọi workflow run `attendance-*` đang chạy / đang xếp hàng trên GitHub Actions (cần token quyền Actions: Read and write).
 - **Ảnh cloud tự thu nhỏ** (QImage → JPEG ≤480px, giảm dần tới 140px nếu cần, tối đa 8 ảnh/nick) để vừa giới hạn secret GitHub **48 KB** — trước đây ảnh gốc 65 KB gây lỗi `GitHub 422: Value is too large`. `gh_request` cũng tự thử lại 3 lần khi lỗi mạng tạm thời (timeout/connection aborted).
+- **Kiểm tra cloud** hiển thị đúng (đã dedupe dòng log trùng từ file tổng hợp + file từng step).
+
+## Check-in Online theo đơn "Làm online" đã duyệt (tuỳ chọn từng nick)
+
+- Accounts → Edit → bật **📝 Online nếu đơn "Làm online" đã duyệt** (`onlineIfApproved`; Accounts hiện icon 📝). Tắt = dùng `attendanceType` cố định như cũ.
+- Khi check-in (app local auto / batch / cloud): app gọi `/api/v1/leave-requests` (API trả toàn công ty → lọc client theo `userId`), tìm đơn `leaveType=3` (Online = "Làm online") phủ **hôm nay** và `status=2` (Đã duyệt):
+  - **Đã duyệt** → chấm công **Online** (`attendanceType=5`);
+  - **Chờ duyệt / bị từ chối / không có đơn** → chấm công **Văn phòng** (`attendanceType=1`).
+- Log/toast ghi rõ lý do: *"đơn làm online ĐÃ DUYỆT (tên người duyệt)"* / *"đơn làm online đang CHỜ duyệt"* / *"không có đơn làm online đã duyệt"*. Lỗi đọc đơn → fallback Văn phòng.
+- Cloud: cờ `onlineIfApproved` nằm trong accounts JSON (bấm **☁ Đồng bộ tài khoản + ảnh** sau khi bật/tắt).
+- Endpoint `/leave-requests` trả về `leaveType` (1 Nghỉ phép · 2 Công tác · 3 Làm online), `status` (1 Pending · 2 Approved · 3 Rejected), `startDate/endDate`, `startSession/endSession` (1 Sáng · 2 Chiều) — đọc từ frontend HRIS.
+
+## Sửa cron ngoài (Cloudflare Worker) bỏ qua lịch ngày/khung giờ
+
+- `attendance-checkin.yml` / `attendance-checkout.yml` giờ **luôn dùng `--window`** (chỉ chạy đúng ngày + khung giờ của account) cho cả `schedule` lẫn `workflow_dispatch` không có input. Nút **☁ AUTO CHECK-IN / AUTO CHECK-OUT** trong app dispatch kèm `inputs.force=1` → chạy ngay, bỏ qua ngày/khung giờ như trước.
+- Lỗi cũ: Cloudflare Worker (cron 07:30 / 18:00 VN) dispatch trần → workflow chạy `run.py` không `--window` → **ngày nghỉ vẫn chấm công** (vd 01/01/2027 thứ 6, `days=1,2,3,4,6`, lamnv vẫn bị check-in 07:31 + check-out 18:01).
+- Log `SKIP`/`Trong khung` của `server/run.py` in đúng tên thứ (trước đây ISO weekday 5 in "thứ 5" thay vì "thứ 6").
