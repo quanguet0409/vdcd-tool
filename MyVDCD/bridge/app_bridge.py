@@ -537,6 +537,10 @@ class AppBridge(QObject):
                 self._failed.discard(email)
                 self.accountVerified.emit(email, True, st["text"])
                 self._log("SUCCESS", f"[{email}] {st['text']}")
+                try:
+                    self._log("INFO", f"[{email}] {self._online_leave_note(acc)}")
+                except Exception as e:
+                    self._log("WARN", f"[{email}] Không kiểm tra được đơn online: {e}")
                 self.toast.emit(f"{email}: OK", "success")
             except Exception as e:
                 self._failed.add(email)
@@ -546,6 +550,17 @@ class AppBridge(QObject):
                 self.toast.emit(f"{email}: {e}", "error")
             self._emit_status_only()
         self._pool.submit(run)
+
+    def _online_leave_note(self, acc):
+        """Text ngắn về đơn 'Làm online' hôm nay — hiện ở Test / CHECK STATUS."""
+        if not acc.get("onlineIfApproved"):
+            at = int(acc.get("attendanceType", 1) or 1)
+            return (f"📝 Online-theo-đơn: tắt → hình thức cố định "
+                    f"{core.ATTENDANCE_TYPE_NAMES.get(at, 'Văn phòng')} ({at})")
+        res = core.online_leave_today(acc["email"], acc["password"], proxy=acc.get("proxy", ""))
+        if res.get("approved"):
+            return f"📝 Đơn hôm nay: {res['text']} → check-in sẽ chọn Online (5)"
+        return f"📝 Đơn hôm nay: {res['text']} → check-in sẽ chọn Văn phòng (1)"
 
     def _emit_status_only(self):
         self._emit_stats()
@@ -614,6 +629,10 @@ class AppBridge(QObject):
                     self._status[acc["email"]] = st
                     self._failed.discard(acc["email"])
                     self._log("SUCCESS", f"[{acc['email']}] {st['text']}")
+                    try:
+                        self._log("INFO", f"[{acc['email']}] {self._online_leave_note(acc)}")
+                    except Exception as e:
+                        self._log("WARN", f"[{acc['email']}] Không kiểm tra được đơn online: {e}")
                     self.toast.emit(st["text"], "info")
             except Exception as e:
                 self._failed.add(acc["email"])

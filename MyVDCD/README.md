@@ -96,6 +96,7 @@ API endpoints, payload check-in (`attendanceType`, `location{lat,lon,radius}`, `
   - **Đã duyệt** → chấm công **Online** (`attendanceType=5`);
   - **Chờ duyệt / bị từ chối / không có đơn** → chấm công **Văn phòng** (`attendanceType=1`).
 - Log/toast ghi rõ lý do: *"đơn làm online ĐÃ DUYỆT (tên người duyệt)"* / *"đơn làm online đang CHỜ duyệt"* / *"không có đơn làm online đã duyệt"*. Lỗi đọc đơn → fallback Văn phòng.
+- Nút **Test** (Accounts) và **CHECK STATUS** hiện thêm dòng `📝 Đơn hôm nay: … → check-in sẽ chọn Online (5)` / `… → check-in sẽ chọn Văn phòng (1)`; nếu cờ tắt: `📝 Online-theo-đơn: tắt → hình thức cố định …`.
 - Cloud: cờ `onlineIfApproved` nằm trong accounts JSON (bấm **☁ Đồng bộ tài khoản + ảnh** sau khi bật/tắt).
 - Endpoint `/leave-requests` trả về `leaveType` (1 Nghỉ phép · 2 Công tác · 3 Làm online), `status` (1 Pending · 2 Approved · 3 Rejected), `startDate/endDate`, `startSession/endSession` (1 Sáng · 2 Chiều) — đọc từ frontend HRIS.
 

@@ -597,15 +597,16 @@ def my_leave_requests(email, password, proxy=None, size=500, max_pages=5):
     return out
 
 
-def online_leave_approved(email, password, proxy=None, now=None):
-    """Hôm nay có đơn 'Làm online' (leaveType=3) ĐÃ DUYỆT (status=2) của tài khoản không?
-    Trả (bool, note_text)."""
+def online_leave_today(email, password, proxy=None, now=None):
+    """Đơn 'Làm online' (leaveType=3) phủ hôm nay của tài khoản, kèm trạng thái duyệt.
+    Trả dict: {approved: bool, pending: bool, text: str, approver?, error?}."""
     now = now or datetime.now()
     day = now.strftime("%Y-%m-%d")
     try:
         rows = my_leave_requests(email, password, proxy=proxy)
     except Exception as e:
-        return False, f"lỗi đọc đơn: {str(e)[:90]}"
+        return {"approved": False, "pending": False, "error": True,
+                "text": f"lỗi đọc đơn: {str(e)[:90]}"}
     pending = False
     for r in rows:
         try:
@@ -620,12 +621,19 @@ def online_leave_approved(email, password, proxy=None, now=None):
         st = int(r.get("status") or 0)
         if st == LEAVE_STATUS_APPROVED:
             by = r.get("processedUserName") or ""
-            return True, "đơn làm online ĐÃ DUYỆT" + (f" ({by})" if by else "")
+            return {"approved": True, "pending": False, "approver": by or None,
+                    "text": "đơn làm online ĐÃ DUYỆT" + (f" ({by})" if by else "")}
         if st == LEAVE_STATUS_PENDING:
             pending = True
     if pending:
-        return False, "đơn làm online đang CHỜ duyệt"
-    return False, "không có đơn làm online đã duyệt"
+        return {"approved": False, "pending": True, "text": "đơn làm online đang CHỜ duyệt"}
+    return {"approved": False, "pending": False, "text": "không có đơn làm online đã duyệt"}
+
+
+def online_leave_approved(email, password, proxy=None, now=None):
+    """Hôm nay có đơn 'Làm online' (leaveType=3) ĐÃ DUYỆT (status=2) không? → (bool, note)."""
+    r = online_leave_today(email, password, proxy=proxy, now=now)
+    return bool(r.get("approved")), r.get("text", "")
 
 
 def resolve_checkin_type(acc, now=None):
