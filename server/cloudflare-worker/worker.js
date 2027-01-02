@@ -5,7 +5,9 @@
  * Giờ cron (UTC):
  *   07:30 VN = 00:30 UTC  → attendance-checkin.yml
  *   18:00 VN = 11:00 UTC  → attendance-checkout.yml
- * Chạy T2–T7 (cron dow 1-6).
+ * Chạy T2–T7 = MON–SAT.
+ * LƯU Ý: Cloudflare đánh số thứ theo kiểu Quartz (1=CN, 2=T2 … 7=T7) —
+ *   nên "1-6" chỉ là CN–T6 (MẤT thứ 7!). Dùng tên MON-SAT cho khỏi nhầm.
  *
  * Deploy:
  *   npm i -g wrangler
@@ -18,7 +20,7 @@
  */
 export default {
   async scheduled(event, env, ctx) {
-    const wf = event.cron === "30 0 * * 1-6" ? "attendance-checkin.yml" : "attendance-checkout.yml";
+    const wf = event.cron === "30 0 * * MON-SAT" ? "attendance-checkin.yml" : "attendance-checkout.yml";
     const ok = await dispatch(env, wf);
     console.log("cron", event.cron, "->", wf, ok ? "OK" : "FAIL");
   },

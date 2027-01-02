@@ -117,7 +117,7 @@ Tạo bot: @BotFather → /newbot → token; chat id: nhắn /start bot rồi GE
 
 ## Cron ngoài đúng giờ (feature 2) — Cloudflare Worker
 
-`server/cloudflare-worker/` có sẵn `worker.js` + `wrangler.toml` (cron 00:30 & 11:00 UTC = 07:30 & 18:00 VN, T2–T7 → gọi `workflow_dispatch`).
+`server/cloudflare-worker/` có sẵn `worker.js` + `wrangler.toml` (cron 00:30 & 11:00 UTC = 07:30 & 18:00 VN, T2–T7 → gọi `workflow_dispatch`). LƯU Ý: Cloudflare đánh số thứ Quartz (1=CN … 7=T7) — dùng tên `MON-SAT`, đừng dùng `1-6` kẻo mất thứ 7.
 
 ```bash
 npm i -g wrangler

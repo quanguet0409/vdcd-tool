@@ -3,8 +3,10 @@ main = "worker.js"
 compatibility_date = "2026-01-01"
 
 [triggers]
-# UTC. 00:30 = 07:30 VN (checkin) · 11:00 = 18:00 VN (checkout) · T2–T7
-crons = ["30 0 * * 1-6", "0 11 * * 1-6"]
+# UTC. 00:30 = 07:30 VN (checkin) · 11:00 = 18:00 VN (checkout) · T2–T7 (Mon–Sat).
+# Cloudflare đánh số thứ kiểu Quartz (1=CN, 2=T2 … 7=T7) → "1-6" là CN–T6, MẤT thứ 7!
+# Dùng tên MON-SAT cho khỏi nhầm.
+crons = ["30 0 * * MON-SAT", "0 11 * * MON-SAT"]
 
 [vars]
 GH_REPO = "quanguet0409/vdcd-tool"
