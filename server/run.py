@@ -113,6 +113,9 @@ def watch():
     warns = []
     for acc in accounts:
         email = acc.get("email", "")
+        if not core.day_ok(acc.get("days", "1,2,3,4,5,6"), now):
+            log("INFO", f"WATCH: {email} nghỉ hôm nay (days={acc.get('days')}) — bỏ qua")
+            continue
         try:
             st = core.today_status(email, acc["password"], proxy=acc.get("proxy", ""))
         except Exception as e:

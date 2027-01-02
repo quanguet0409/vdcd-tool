@@ -713,6 +713,8 @@ class AppBridge(QObject):
             todo = []
             for acc in self._accounts:
                 email = acc.get("email", "")
+                if not core.day_ok(acc.get("days", ""), now):
+                    continue       # ngày nghỉ (vd Chủ nhật) — không cảnh báo oan
                 w = warned.get(email) or {}
                 if w.get("date") != day:
                     w = {"date": day}
