@@ -20,7 +20,7 @@
  */
 export default {
   async scheduled(event, env, ctx) {
-    const wf = event.cron === "30 0 * * MON-SAT" ? "attendance-checkin.yml" : "attendance-checkout.yml";
+    const wf = String(event.cron).startsWith("30 0") ? "attendance-checkin.yml" : "attendance-checkout.yml";
     const ok = await dispatch(env, wf);
     console.log("cron", event.cron, "->", wf, ok ? "OK" : "FAIL");
   },
